@@ -16,6 +16,10 @@ export function AuthPage({ invite = false }) {
   const [token] = useState(() => params.get('token') || '');
 
   useEffect(() => {
+    document.title = `${invite ? 'Accept invitation' : 'Sign in'} · HireOrbit`;
+  }, [invite]);
+
+  useEffect(() => {
     if (params.has('token')) {
       const cleanParams = new URLSearchParams(params);
       cleanParams.delete('token');
@@ -66,11 +70,7 @@ export function AuthPage({ invite = false }) {
       <AuthArtwork invite={invite} />
       <section className="auth-form">
         <h1>{invite ? 'Accept invitation' : 'Sign in'}</h1>
-        <p>
-          {invite
-            ? 'Accept your invitation to HireOrbit.'
-            : 'Sign in and pick up where you left off.'}
-        </p>
+        <p>{invite ? 'Accept your invitation to HireOrbit.' : 'Access is invite-only.'}</p>
         <form className="stack" onSubmit={submit}>
           {auth.expired && (
             <div className="notice" role="status">

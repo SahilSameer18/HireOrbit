@@ -6,7 +6,7 @@ import { useWorkspace } from '../../hooks/useWorkspace';
 import { localDateTime } from '../shared/format';
 
 /** Fence task actions with their generation; snoozing never alters the actual deadline. */
-export function TaskActions({ task }) {
+export function TaskActions({ task, compact = false }) {
   const { changed } = useWorkspace();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
@@ -41,7 +41,7 @@ export function TaskActions({ task }) {
   }
 
   return (
-    <div className="stack-sm">
+    <div className={`stack-sm ${compact ? 'task-actions-compact' : ''}`}>
       <div className="actions">
         <Button busy={busy} onClick={() => act('done')}>
           Done
@@ -56,9 +56,18 @@ export function TaskActions({ task }) {
         >
           Snooze
         </Button>
-        <Button variant="ghost" disabled={busy} onClick={() => act('cancel')}>
-          Cancel task
-        </Button>
+        {compact ? (
+          <details className="task-more">
+            <summary aria-label="More task actions">···</summary>
+            <Button variant="ghost" disabled={busy} onClick={() => act('cancel')}>
+              Cancel task
+            </Button>
+          </details>
+        ) : (
+          <Button variant="ghost" disabled={busy} onClick={() => act('cancel')}>
+            Cancel task
+          </Button>
+        )}
       </div>
       {!snoozeOpen && (
         <ErrorNotice

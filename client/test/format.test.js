@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dateLabel, localDateTime, safeUrl } from '../src/features/shared/format.js';
+import { dateLabel, localDateTime, safeUrl, taskTimeLabel } from '../src/features/shared/format.js';
 
 test('date-only deadlines retain their calendar day across timezone extremes', () => {
   assert.equal(dateLabel('2026-12-14', 'America/Los_Angeles', true), 'Dec 14, 2026');
@@ -13,6 +13,17 @@ test('datetime fields retain seconds and round-trip to the original instant', ()
   const local = localDateTime(instant);
   assert.equal(local.length, 19);
   assert.equal(new Date(local).getTime(), instant.getTime());
+});
+
+test('agenda time rails respect the task timezone and keep date-only deadlines untimed', () => {
+  assert.equal(taskTimeLabel({ dueAt: '2026-12-14T10:00:00Z', timezone: 'Asia/Kolkata' }), '15:30');
+  assert.equal(
+    taskTimeLabel({ dueAt: '2026-12-14T10:00:00Z', timezone: 'America/Los_Angeles' }),
+    '02:00',
+  );
+  assert.equal(taskTimeLabel({ dueDate: '2026-12-14', timezone: 'Pacific/Kiritimati' }), 'All day');
+  assert.equal(taskTimeLabel({ remindAt: '2026-12-14T10:00:00Z' }), '—');
+  assert.equal(taskTimeLabel({}), '—');
 });
 
 test('job links reject scripts and embedded credentials', () => {

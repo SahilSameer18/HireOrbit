@@ -1,5 +1,6 @@
 const paths = {
   plus: 'M12 5v14M5 12h14',
+  document: 'M6 3h8l4 4v14H6zM14 3v5h4',
   arrow: 'M5 12h14m-6-6 6 6-6 6',
   close: 'm6 6 12 12M6 18 18 6',
   check: 'm5 12 4 4L19 6',

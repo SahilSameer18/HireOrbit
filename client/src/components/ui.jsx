@@ -79,7 +79,11 @@ export function Badge({ value }) {
     tone = 'accent';
   }
 
-  return <span className={`badge badge-${tone}`}>{label(value)}</span>;
+  return (
+    <span className={`badge badge-${tone}`} data-value={value}>
+      {label(value)}
+    </span>
+  );
 }
 
 export function PageHeader({ title, description, children }) {
@@ -156,7 +160,7 @@ export function Brand() {
   return (
     <span className="brand">
       <span className="brand-mark" aria-hidden="true" />
-      HireOrbit<span className="brand-period">.</span>
+      HireOrbit
     </span>
   );
 }

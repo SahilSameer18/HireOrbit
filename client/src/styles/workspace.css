@@ -1,0 +1,547 @@
+@layer components {
+  /* The shared shell follows the approved straight-edged, underlined navigation. */
+  .topbar-actions {
+    margin-left: auto;
+  }
+
+  .tracking-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    padding: 7px 11px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    background: var(--color-surface-soft);
+    font-size: 12px;
+  }
+
+  .tracking-status > span {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--color-text-muted);
+  }
+
+  /* A time rail and a single highlighted row replace the duplicated focus card. */
+  .agenda-panel {
+    min-height: 360px;
+    padding-block: 26px;
+  }
+
+  .agenda-row {
+    display: grid;
+    grid-template-columns: 105px minmax(0, 1fr);
+    padding: 18px 0;
+    border-bottom: 1px solid var(--color-border-soft);
+  }
+
+  .agenda-row:last-child {
+    border-bottom: 0;
+  }
+
+  .agenda-time {
+    display: flex;
+    flex-direction: column;
+    padding: 10px 14px 10px 0;
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .agenda-time strong {
+    font-size: 18px;
+    line-height: 1.3;
+  }
+
+  .agenda-time small {
+    font-size: 11px;
+    margin-top: 5px;
+  }
+
+  .overdue-label {
+    color: var(--color-danger);
+  }
+
+  .agenda-task {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 16px;
+    border-left: 1px solid var(--color-border);
+    min-width: 0;
+  }
+
+  .agenda-task-copy {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .agenda-task h2 {
+    font-size: 18px;
+    margin-bottom: 4px;
+  }
+
+  .agenda-task-copy > a {
+    font-size: 13px;
+  }
+
+  .agenda-task-copy > a:hover {
+    text-decoration: underline;
+  }
+
+  .agenda-task-copy small {
+    display: block;
+    font-size: 11px;
+    margin-top: 7px;
+  }
+
+  .agenda-row-focus .agenda-task {
+    background: var(--color-inverse-raised);
+    color: var(--color-text-inverse);
+    border: 1px solid var(--color-inverse);
+    border-radius: var(--radius-small);
+    box-shadow: inset 0 1px 0 var(--color-text-muted);
+  }
+
+  .agenda-row-focus .agenda-task-copy small {
+    color: var(--color-text-inverse-muted);
+  }
+
+  .task-actions-compact {
+    flex-shrink: 0;
+    max-width: 100%;
+  }
+
+  .task-actions-compact .actions {
+    gap: 6px;
+  }
+
+  .task-actions-compact .button {
+    padding: 8px 10px;
+    font-size: 12px;
+    min-height: 36px;
+  }
+
+  .task-more {
+    position: relative;
+  }
+
+  .task-more summary {
+    list-style: none;
+    padding: 5px 7px;
+    color: inherit;
+    font-size: 18px;
+    line-height: 1;
+  }
+
+  .task-more summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .task-more[open] summary {
+    margin-bottom: 0;
+  }
+
+  .task-more > .button {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 2;
+    white-space: nowrap;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    color: var(--color-danger);
+    box-shadow: var(--shadow-menu);
+  }
+
+  .review-preview {
+    display: flex;
+    flex-direction: column;
+    background: var(--color-surface-soft);
+  }
+
+  .review-preview-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface);
+    overflow-wrap: anywhere;
+    transition: background var(--motion-fast);
+  }
+
+  .review-preview-item:hover {
+    background: var(--color-surface-selected);
+  }
+
+  .review-preview-item strong {
+    font-weight: 600;
+  }
+
+  .review-preview-item small {
+    display: block;
+    font-size: 11px;
+    margin-top: 3px;
+  }
+
+  .review-preview > .button {
+    margin-top: auto;
+    background: var(--color-surface-selected);
+  }
+
+  /* The inspector requests details only for the selected row, preserving list pagination. */
+  .applications-workspace {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 310px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    overflow: hidden;
+  }
+
+  .applications-workspace > .table-well {
+    min-width: 0;
+    border: 0;
+    border-radius: 0;
+  }
+
+  .applications-workspace table {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .applications-workspace th,
+  .applications-workspace td {
+    padding-inline: 14px;
+    font-size: 12px;
+  }
+
+  .application-select {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    color: inherit;
+    text-align: left;
+    flex-wrap: nowrap;
+    min-height: 40px;
+    width: 100%;
+  }
+
+  .application-select strong {
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .application-select .muted {
+    font-size: 12px;
+  }
+
+  .selected-row {
+    background: var(--color-surface-selected);
+    box-shadow: inset 2px 0 var(--color-accent);
+  }
+
+  .application-inspector {
+    min-width: 0;
+    border-left: 1px solid var(--color-border);
+    padding: 24px;
+    background: var(--color-surface-soft);
+    overflow-wrap: anywhere;
+    animation: inspector-enter var(--motion-fast) var(--motion-ease);
+  }
+
+  .inspector-identity {
+    flex-wrap: nowrap;
+    margin-bottom: 22px;
+  }
+
+  .inspector-identity h2 {
+    font-size: 19px;
+  }
+
+  .inspector-identity p,
+  .application-inspector .task-row p {
+    font-size: 12px;
+  }
+
+  .inspector-stage {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 12px;
+  }
+
+  .inspector-stage .button {
+    padding: 3px 7px;
+    min-height: 34px;
+    background: var(--color-surface-selected);
+    border-color: var(--color-border);
+  }
+
+  .inspector-section {
+    border-top: 1px solid var(--color-border);
+    padding-top: 20px;
+    margin-top: 20px;
+  }
+
+  .inspector-section h3 {
+    font-size: 13px;
+  }
+
+  .inspector-section .task-row {
+    padding: 15px 0;
+  }
+
+  .inspector-history {
+    width: 100%;
+    margin-top: 16px;
+    font-size: 12px;
+  }
+
+  .application-inspector .timeline li {
+    padding: 0 0 20px 18px;
+    border-left-width: 1px;
+    font-size: 12px;
+  }
+
+  .application-inspector .timeline li::before {
+    left: -4px;
+    width: 7px;
+    height: 7px;
+    border: 0;
+    background: var(--color-text-muted);
+  }
+
+  .application-inspector .timeline small {
+    display: block;
+    font-size: 11px;
+    margin-top: 3px;
+  }
+
+  .filterbar .checkbox-row {
+    grid-column: 1 / -1;
+    min-height: 28px;
+    font-size: 12px;
+  }
+
+  /* Review compares evidence with the intended change before exposing correction controls. */
+  .review-queue h2 {
+    padding: 6px 10px 16px;
+    font-size: 14px;
+  }
+
+  .review-queue button:hover {
+    background: var(--color-surface-selected);
+  }
+
+  .review-queue strong,
+  .review-decision h2 {
+    overflow-wrap: anywhere;
+  }
+
+  .review-decision > .notice,
+  .review-decision .form-footer {
+    justify-content: flex-start;
+  }
+
+  .review-comparison {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+    align-items: center;
+    gap: 20px;
+    margin: 25px 0 20px;
+  }
+
+  .review-comparison section {
+    align-self: stretch;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    overflow: hidden;
+  }
+
+  .review-comparison h3 {
+    padding: 12px 14px;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-soft);
+    font-size: 13px;
+  }
+
+  .review-comparison dl {
+    padding: 0 14px;
+    font-size: 12px;
+    margin: 0;
+  }
+
+  .review-comparison dl > div {
+    display: grid;
+    grid-template-columns: 80px minmax(0, 1fr);
+    gap: 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--color-border-soft);
+  }
+
+  .review-comparison dl > div:last-child {
+    border: 0;
+  }
+
+  .review-comparison dt {
+    color: var(--color-text-muted);
+  }
+
+  .review-comparison dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .review-choices {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    border: 0;
+    padding: 0;
+    margin: 0;
+  }
+
+  .review-choices label {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-small);
+    padding: 10px 12px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+
+  .review-choices label:has(:checked) {
+    background: var(--color-surface-selected);
+    border-color: var(--color-focus);
+  }
+
+  .review-corrections {
+    border-block: 1px solid var(--color-border);
+    padding-block: 5px;
+  }
+
+  .review-corrections > .stack {
+    padding-bottom: 18px;
+  }
+
+  @keyframes inspector-enter {
+    from {
+      opacity: 0;
+      transform: translateX(5px);
+    }
+    to {
+      opacity: 1;
+      transform: translateX(0);
+    }
+  }
+
+  @media (max-width: 1200px) {
+    .agenda-task {
+      align-items: flex-start;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    .applications-workspace {
+      grid-template-columns: minmax(0, 1fr) 280px;
+    }
+
+    .application-inspector {
+      padding: 20px;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .applications-workspace {
+      grid-template-columns: 1fr;
+    }
+
+    .application-inspector {
+      border-left: 0;
+      border-top: 1px solid var(--color-border);
+    }
+
+    .review-grid {
+      grid-template-columns: 220px minmax(0, 1fr);
+    }
+
+    .review-comparison {
+      grid-template-columns: 1fr;
+      gap: 12px;
+    }
+
+    .review-comparison > svg {
+      transform: rotate(90deg);
+      justify-self: center;
+    }
+  }
+
+  @media (max-width: 760px) {
+    .topbar {
+      gap: 8px;
+    }
+
+    .settings-link {
+      padding-left: 4px;
+    }
+
+    .settings-link span {
+      display: none;
+    }
+
+    .settings-link {
+      min-width: 44px;
+      min-height: 44px;
+      justify-content: center;
+    }
+
+    .today-grid,
+    .review-grid {
+      grid-template-columns: 1fr;
+    }
+
+    .agenda-panel {
+      padding: 12px;
+    }
+
+    .agenda-row {
+      grid-template-columns: 78px minmax(0, 1fr);
+    }
+
+    .agenda-time {
+      padding-right: 8px;
+    }
+
+    .agenda-time small {
+      font-size: 10px;
+    }
+
+    .agenda-task {
+      padding: 12px;
+    }
+
+    .agenda-task h2 {
+      font-size: 16px;
+    }
+
+    .task-actions-compact .button {
+      min-height: 44px;
+    }
+
+    .review-preview > .button {
+      margin-top: 24px;
+    }
+
+    .review-queue h2 {
+      min-width: 90px;
+    }
+
+    .review-queue {
+      align-items: center;
+    }
+  }
+}

@@ -1,16 +1,46 @@
-# React + Vite
+# HireOrbit Client
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+React + Vite frontend for the completed Phase 1 tracking core. Phase 2 Gmail
+integration is planned; Gmail sync and notification delivery are not connected.
 
-Currently, two official plugins are available:
+## Development
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+Use Node.js 24 or later. From this directory:
 
-## React Compiler
+```powershell
+npm ci
+npm run dev
+```
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+Keep the Express server running at `http://localhost:3000`. Vite serves the client
+at `http://localhost:5173` and proxies `/api` to Express. Open `/login`, or `/invite`
+with a CLI-generated invitation. See the [root README](../README.md) for server
+setup, invitation creation, and production same-origin hosting.
 
-## Expanding the Oxlint configuration
+## Features and Structure
 
-If you are developing a production application, we recommend using TypeScript with type-aware lint rules enabled. Check out the [TS template](https://github.com/vitejs/vite/tree/main/packages/create-vite/template-react-ts) for information on how to integrate TypeScript and Oxlint's TypeScript related rules in your project.
+- Private login/invite acceptance, Today, applications and full history, Review,
+  Quick Capture, account preferences, export/delete, and source coverage.
+- `routes/` declares routes and protects sessions; `components/layout/AppLayout.jsx`
+  owns navigation and global capture. Feature pages and forms live in `features/`.
+- `api/` handles framework-independent HTTP/CSRF/errors; shared React hooks live
+  in `hooks/`, with providers in `context/`.
+- The approved Architectural / Aspekta theme uses pearl surfaces and ink controls.
+  Change semantic tokens in `src/styles/theme.css`. The local variable font and
+  OFL license live in `src/assets/fonts/`; Radix Select supplies keyboard menus.
+- Shared styles, workspace layouts, dropdowns, and auth artwork have separate
+  stylesheets. Existing responsive and reduced-motion rules apply across features.
+
+## Verification
+
+```powershell
+npm test
+npm run lint
+npm run format:check
+npm run build
+```
+
+Use `npm run format` to format source/tests. Phase 1 browser exit evidence and
+later-phase scope are recorded in the [Phase 1 plan](../docs/phases/PHASE_1_PLAN.md)
+and [development log](../docs/DEVLOG.md). The [Phase 2 plan](../docs/phases/PHASE_2_PLAN.md)
+describes the next six subphases; implementation has not started.

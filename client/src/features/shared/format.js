@@ -75,6 +75,24 @@ export function dateLabel(value, timezone = 'UTC', withTime = false) {
   }).format(date);
 }
 
+/** Show a deadline's time only for an exact instant, never for a date-only deadline or reminder. */
+export function taskTimeLabel(task) {
+  if (task.dueDate) {
+    return 'All day';
+  }
+
+  if (!task.dueAt) {
+    return '—';
+  }
+
+  return new Intl.DateTimeFormat('en-GB', {
+    timeZone: task.timezone || 'UTC',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).format(new Date(task.dueAt));
+}
+
 /** Datetime inputs use browser-local time; save their values as explicit ISO instants. */
 export function localDateTime(value = new Date()) {
   const date = new Date(value);

@@ -1,6 +1,7 @@
 @import 'tailwindcss';
 @import './styles/theme.css';
 @import './styles/components.css';
+@import './styles/workspace.css';
 @import './styles/select.css';
 @import './styles/auth.css';
 
@@ -13,10 +14,9 @@
     background: var(--color-background);
     color: var(--color-text);
     font-family: var(--font-ui);
-    font-size: 15px;
+    font-size: 14px;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    font-feature-settings: 'ss01' on;
     font-optical-sizing: auto;
   }
   button,
@@ -47,10 +47,10 @@
     margin: 0;
   }
   h1 {
-    font-size: clamp(28px, 2.7vw, 36px);
+    font-size: clamp(28px, 2.5vw, 34px);
     line-height: 1.15;
     letter-spacing: -0.04em;
-    font-weight: 550;
+    font-weight: 650;
   }
   h2 {
     font-size: 20px;

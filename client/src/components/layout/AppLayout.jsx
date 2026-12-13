@@ -29,13 +29,14 @@ export function AppLayout() {
           <NavLink to="/review">Review</NavLink>
         </nav>
         <div className="topbar-actions">
-          <NavLink to="/settings" className="settings-link" aria-label="Settings">
-            <Icon name="settings" />
-          </NavLink>
           <Button variant="primary" onClick={() => setCaptureOpen(true)}>
             <Icon name="plus" />
             Quick capture
           </Button>
+          <NavLink to="/settings" className="settings-link" aria-label="Settings">
+            <Icon name="settings" />
+            <span>Settings</span>
+          </NavLink>
         </div>
       </header>
       <main id="main-content" tabIndex={-1} className="page-content" style={{ outline: 'none' }}>

@@ -1,4 +1,5 @@
-import { Link, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useResource } from '../../hooks/useResource';
 import { queryString } from '../../api/http';
 import {
@@ -13,12 +14,14 @@ import {
 import { useAuth } from '../../hooks/useAuth';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { CHANNELS, dateLabel, STAGES } from '../shared/format';
+import { ApplicationInspector } from './ApplicationInspector';
 
 /** Keep filters in the URL and page by the server's opaque cursor without inventing totals. */
 export function ApplicationsPage() {
   const [params, setParams] = useSearchParams();
   const { user } = useAuth();
   const { revision } = useWorkspace();
+  const [selectedId, setSelectedId] = useState(null);
   const filters = {
     search: params.get('search') || '',
     stage: params.get('stage') || '',
@@ -29,6 +32,7 @@ export function ApplicationsPage() {
   };
   const resource = useResource(`/applications?${queryString(filters)}`, revision);
   const data = resource.data;
+  const selected = data?.items.find((item) => item.id === selectedId) || data?.items[0];
 
   function filter(event) {
     event.preventDefault();
@@ -45,10 +49,7 @@ export function ApplicationsPage() {
 
   return (
     <>
-      <PageHeader
-        title="Applications"
-        description="Every opportunity. A little more perspective."
-      />
+      <PageHeader title="Applications" />
       <form
         key={`${filters.search}:${filters.stage}:${filters.channel}:${filters.archived}`}
         className="filterbar"
@@ -78,77 +79,88 @@ export function ApplicationsPage() {
       </form>
       <ResourceState resource={resource}>
         {data?.items.length ? (
-          <div className="table-well">
-            <div
-              className="table-scroll"
-              tabIndex={0}
-              role="region"
-              aria-label="Applications table"
-            >
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Company / Role</th>
-                    <th scope="col">Stage</th>
-                    <th scope="col">Location</th>
-                    <th scope="col">Last meaningful activity</th>
-                    <th scope="col">Updated</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.items.map((application) => (
-                    <tr key={application.id}>
-                      <td>
-                        <Link className="inline-row" to={`/applications/${application.id}`}>
-                          <span className="company-avatar">{application.company.slice(0, 1)}</span>
-                          <span>
-                            <strong>{application.company}</strong>
-                            <br />
-                            <span className="muted">{application.roleTitle}</span>
-                          </span>
-                        </Link>
-                      </td>
-                      <td>
-                        <Badge value={application.stage} />
-                      </td>
-                      <td className="muted">{application.location || '—'}</td>
-                      <td>
-                        {application.lastMeaningfulAt
-                          ? dateLabel(application.lastMeaningfulAt, user.timezone)
-                          : '—'}
-                      </td>
-                      <td className="muted">{dateLabel(application.updatedAt, user.timezone)}</td>
+          <div className="applications-workspace">
+            <div className="table-well">
+              <div
+                className="table-scroll"
+                tabIndex={0}
+                role="region"
+                aria-label="Applications table"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th scope="col">Company / Role</th>
+                      <th scope="col">Stage</th>
+                      <th scope="col">Location</th>
+                      <th scope="col">Last activity</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <footer className="table-footer">
-              <span>{data.items.length} applications on this page</span>
-              <div className="actions">
-                {filters.cursor && (
+                  </thead>
+                  <tbody>
+                    {data.items.map((application) => (
+                      <tr
+                        key={application.id}
+                        className={selected?.id === application.id ? 'selected-row' : ''}
+                      >
+                        <td>
+                          <button
+                            className="application-select inline-row"
+                            onClick={() => setSelectedId(application.id)}
+                            aria-pressed={selected?.id === application.id}
+                            aria-label={`View ${application.company}, ${application.roleTitle}`}
+                          >
+                            <span className="company-avatar">
+                              {application.company.slice(0, 1)}
+                            </span>
+                            <span>
+                              <strong>{application.company}</strong>
+                              <br />
+                              <span className="muted">{application.roleTitle}</span>
+                            </span>
+                          </button>
+                        </td>
+                        <td>
+                          <Badge value={application.stage} />
+                        </td>
+                        <td className="muted">{application.location || '—'}</td>
+                        <td>
+                          {application.lastMeaningfulAt
+                            ? dateLabel(application.lastMeaningfulAt, user.timezone)
+                            : dateLabel(application.updatedAt, user.timezone)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <footer className="table-footer">
+                <span>{data.items.length} applications on this page</span>
+                <div className="actions">
+                  {filters.cursor && (
+                    <Button
+                      onClick={() => {
+                        const next = new URLSearchParams(params);
+                        next.delete('cursor');
+                        setParams(next);
+                      }}
+                    >
+                      First page
+                    </Button>
+                  )}
                   <Button
+                    disabled={!data.nextCursor}
                     onClick={() => {
                       const next = new URLSearchParams(params);
-                      next.delete('cursor');
+                      next.set('cursor', data.nextCursor);
                       setParams(next);
                     }}
                   >
-                    First page
+                    Next page →
                   </Button>
-                )}
-                <Button
-                  disabled={!data.nextCursor}
-                  onClick={() => {
-                    const next = new URLSearchParams(params);
-                    next.set('cursor', data.nextCursor);
-                    setParams(next);
-                  }}
-                >
-                  Next page →
-                </Button>
-              </div>
-            </footer>
+                </div>
+              </footer>
+            </div>
+            {selected && <ApplicationInspector key={selected.id} id={selected.id} />}
           </div>
         ) : (
           data && (

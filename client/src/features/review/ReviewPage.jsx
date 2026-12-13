@@ -12,6 +12,7 @@ import {
   ResourceState,
 } from '../../components/ui';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { Icon } from '../../components/Icon';
 import { dateLabel, EVENT_KINDS, label, STAGES } from '../shared/format';
 
 /** Page only unresolved exceptions and keep decision forms keyed to their review version. */
@@ -28,14 +29,15 @@ export function ReviewPage() {
 
   return (
     <>
-      <PageHeader
-        title="A second look."
-        description="A small decision now. A more reliable history later."
-      />
+      <PageHeader title="Review" />
       <ResourceState resource={resource}>
         {selected ? (
           <div className="review-grid">
             <aside className="review-queue" aria-label="Pending reviews">
+              <h2>
+                Pending ({items.length}
+                {resource.data.nextCursor ? '+' : ''})
+              </h2>
               {items.map((item) => (
                 <button
                   key={item.id}
@@ -45,7 +47,7 @@ export function ReviewPage() {
                   <strong>{item.proposedChanges?.fields?.company || 'Company to confirm'}</strong>
                   <small>{item.proposedChanges?.fields?.roleTitle || 'Role to confirm'}</small>
                   <small>
-                    {label(item.proposedChanges?.kind || 'UNKNOWN')} · {label(item.priority)}
+                    {label(item.proposedChanges?.kind || 'Update')} · {dateLabel(item.createdAt)}
                   </small>
                 </button>
               ))}
@@ -59,7 +61,7 @@ export function ReviewPage() {
         ) : (
           resource.data && (
             <div className="panel">
-              <EmptyState title="All clear here.">
+              <EmptyState title="No pending reviews">
                 No pending items on this page. Confirmed activity stays in your application history.
               </EmptyState>
             </div>
@@ -88,6 +90,7 @@ function ReviewDecision({ item, onRefresh }) {
   const [kind, setKind] = useState(proposal.kind || 'APPLICATION_CONFIRMED');
   const [search, setSearch] = useState('');
   const [matches, setMatches] = useState([]);
+  const [searched, setSearched] = useState(false);
   const [targetId, setTargetId] = useState(item.candidates?.[0]?.applicationId || '');
   const [confirmReopen, setConfirmReopen] = useState(false);
   const [timingMode, setTimingMode] = useState('keep');
@@ -97,6 +100,12 @@ function ReviewDecision({ item, onRefresh }) {
       (match) => !item.candidates?.some((candidate) => candidate.applicationId === match.id),
     ),
   ];
+  const target = candidates.find(
+    (candidate) => (candidate.applicationId || candidate.id) === targetId,
+  );
+  const proposedDate = proposal.timing
+    ? dateLabel(proposal.timing.dueDate || proposal.timing.dueAt, proposal.timing.timezone, true)
+    : 'Not confirmed';
 
   async function searchApplications() {
     setBusy(true);
@@ -107,6 +116,7 @@ function ReviewDecision({ item, onRefresh }) {
         `/applications?limit=100${search.trim() ? `&search=${encodeURIComponent(search.trim())}` : ''}`,
       );
       setMatches(result.items);
+      setSearched(true);
     } catch (error) {
       setError(error);
     } finally {
@@ -165,151 +175,245 @@ function ReviewDecision({ item, onRefresh }) {
   }
 
   return (
-    <section className="panel">
+    <section className="panel review-decision">
       <div className="panel-header">
-        <h2>Review application event</h2>
+        <h2>
+          {proposal.fields?.company || 'Company to confirm'} /{' '}
+          {proposal.fields?.roleTitle || 'Role to confirm'}
+        </h2>
         <Badge value={item.priority} />
       </div>
-      <div className="notice mb-6">
-        <div>
-          <strong>Why this needs a decision</strong>
-          <p>{item.reason.split(', ').map(label).join(' · ')}</p>
-        </div>
+      <p className="muted">Check the captured event and choose how to save it.</p>
+      <div className="review-comparison">
+        <section>
+          <h3>Captured event</h3>
+          <dl>
+            <div>
+              <dt>Company</dt>
+              <dd>{proposal.fields?.company || 'Not supplied'}</dd>
+            </div>
+            <div>
+              <dt>Role</dt>
+              <dd>{proposal.fields?.roleTitle || 'Not supplied'}</dd>
+            </div>
+            <div>
+              <dt>Event</dt>
+              <dd>{label(proposal.kind)}</dd>
+            </div>
+            <div>
+              <dt>Date</dt>
+              <dd>{proposedDate}</dd>
+            </div>
+          </dl>
+        </section>
+        <Icon name="arrow" />
+        <section>
+          <h3>Proposed change</h3>
+          <dl>
+            <div>
+              <dt>Application</dt>
+              <dd>
+                {decision === 'ATTACH'
+                  ? target?.company || 'Choose an application'
+                  : proposal.fields?.company || 'Not supplied'}
+              </dd>
+            </div>
+            <div>
+              <dt>Action</dt>
+              <dd>
+                {decision === 'ATTACH'
+                  ? 'Add event'
+                  : decision === 'NEW'
+                    ? 'Create separate application'
+                    : 'Ignore capture'}
+              </dd>
+            </div>
+            <div>
+              <dt>Update</dt>
+              <dd>{decision === 'IGNORE' ? 'No changes' : label(kind)}</dd>
+            </div>
+            <div>
+              <dt>Date</dt>
+              <dd>
+                {decision === 'IGNORE' ? '—' : timingMode === 'keep' ? proposedDate : 'Enter below'}
+              </dd>
+            </div>
+          </dl>
+        </section>
       </div>
-      <dl className="detail-facts">
-        <div>
-          <dt>Event</dt>
-          <dd>{label(proposal.kind)}</dd>
+      {decision === 'ATTACH' && target && (
+        <div className="notice mb-4">
+          <Icon name="check" />
+          <span>
+            Suggested match:{' '}
+            <strong>
+              {target.company} / {target.roleTitle}
+            </strong>
+          </span>
         </div>
-        <div>
-          <dt>Received</dt>
-          <dd>{dateLabel(item.createdAt)}</dd>
-        </div>
-        <div>
-          <dt>Proposed date</dt>
-          <dd>
-            {proposal.timing
-              ? dateLabel(
-                  proposal.timing.dueDate || proposal.timing.dueAt,
-                  proposal.timing.timezone,
-                  true,
-                )
-              : 'Not confirmed'}
-          </dd>
-        </div>
-      </dl>
-      <form className="stack" onSubmit={submit}>
+      )}
+      <form
+        className="stack"
+        onSubmit={submit}
+        onInvalidCapture={(event) => {
+          const details = event.target.closest('details');
+          if (details) {
+            details.open = true;
+          }
+        }}
+      >
         <ErrorNotice error={error} onRetry={error?.status === 409 ? onRefresh : undefined} />
-        <Field
-          label="Decision"
-          value={decision}
-          onChange={(event) => setDecision(event.target.value)}
-        >
-          <option value="ATTACH">Attach to an existing application</option>
-          <option value="NEW">Create a new attempt</option>
-          <option value="IGNORE">Ignore this item</option>
-        </Field>
-        {decision !== 'IGNORE' && (
-          <>
-            <div className="form-grid">
-              <Field
-                label="Company"
-                name="company"
-                defaultValue={proposal.fields?.company || ''}
-                required
-                maxLength={200}
-              />
-              <Field
-                label="Role"
-                name="roleTitle"
-                defaultValue={proposal.fields?.roleTitle || ''}
-                required
-                maxLength={200}
-              />
-            </div>
-            <Field label="Event" value={kind} onChange={(event) => setKind(event.target.value)}>
-              <Options values={EVENT_KINDS} />
-            </Field>
-            {kind === 'USER_CORRECTED' && (
-              <Field
-                label="Correct stage"
-                name="stage"
-                defaultValue={proposal.fields?.stage || 'SAVED'}
-              >
-                <Options values={STAGES} />
-              </Field>
-            )}
-            <Field
-              label="Timing"
-              value={timingMode}
-              onChange={(event) => setTimingMode(event.target.value)}
-            >
-              <option value="keep">Keep proposed timing</option>
-              <option value="date">Confirm a date</option>
-              <option value="exact">Confirm an exact time</option>
-            </Field>
-            {timingMode !== 'keep' && (
-              <div className="form-grid">
-                <Field
-                  label={timingMode === 'date' ? 'Deadline date' : 'Deadline / appointment'}
-                  name={timingMode === 'date' ? 'dueDate' : 'dueAt'}
-                  type={timingMode === 'date' ? 'date' : 'datetime-local'}
-                  required
-                  hint={
-                    timingMode === 'exact' ? 'Exact time uses this device’s timezone.' : undefined
-                  }
-                />
-                <Field
-                  label="Timezone"
-                  name="timezone"
-                  defaultValue={
-                    proposal.timing?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone
-                  }
-                  required
-                />
-              </div>
-            )}
-          </>
-        )}
-        {decision === 'ATTACH' && (
-          <>
-            <div className="form-grid">
-              <Field
-                label="Find another application"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                maxLength={200}
-              />
-              <Button disabled={busy} onClick={searchApplications}>
-                Search applications
-              </Button>
-            </div>
-            <Field
-              label="Application"
-              value={targetId}
-              onChange={(event) => setTargetId(event.target.value)}
-              required
-            >
-              <option value="">Choose an application</option>
-              {candidates.map((candidate) => (
-                <option
-                  key={candidate.applicationId || candidate.id}
-                  value={candidate.applicationId || candidate.id}
-                >
-                  {candidate.company} / {candidate.roleTitle} · {label(candidate.stage)}
-                </option>
-              ))}
-            </Field>
-            <label className="checkbox-row">
+        <fieldset className="review-choices">
+          <legend className="sr-only">Decision</legend>
+          {[
+            ['ATTACH', 'Add to application'],
+            ['NEW', 'Create separate application'],
+            ['IGNORE', 'Ignore'],
+          ].map(([value, title]) => (
+            <label key={value}>
               <input
-                type="checkbox"
-                checked={confirmReopen}
-                onChange={(event) => setConfirmReopen(event.target.checked)}
+                type="radio"
+                name="decision"
+                value={value}
+                checked={decision === value}
+                onChange={() => setDecision(value)}
               />
-              Reopen this application if it is terminal or archived
+              {title}
             </label>
-          </>
+          ))}
+        </fieldset>
+        {decision !== 'IGNORE' && (
+          <details
+            className="review-corrections"
+            open={
+              !proposal.fields?.company ||
+              !proposal.fields?.roleTitle ||
+              (decision === 'ATTACH' && !targetId)
+            }
+          >
+            <summary>Correct details or choose another application</summary>
+            <div className="stack">
+              {decision !== 'IGNORE' && (
+                <>
+                  <div className="form-grid">
+                    <Field
+                      label="Company"
+                      name="company"
+                      defaultValue={proposal.fields?.company || ''}
+                      required
+                      maxLength={200}
+                    />
+                    <Field
+                      label="Role"
+                      name="roleTitle"
+                      defaultValue={proposal.fields?.roleTitle || ''}
+                      required
+                      maxLength={200}
+                    />
+                  </div>
+                  <Field
+                    label="Event"
+                    value={kind}
+                    onChange={(event) => setKind(event.target.value)}
+                  >
+                    <Options values={EVENT_KINDS} />
+                  </Field>
+                  {kind === 'USER_CORRECTED' && (
+                    <Field
+                      label="Correct stage"
+                      name="stage"
+                      defaultValue={proposal.fields?.stage || 'SAVED'}
+                    >
+                      <Options values={STAGES} />
+                    </Field>
+                  )}
+                  <Field
+                    label="Timing"
+                    value={timingMode}
+                    onChange={(event) => setTimingMode(event.target.value)}
+                  >
+                    <option value="keep">Keep proposed timing</option>
+                    <option value="date">Confirm a date</option>
+                    <option value="exact">Confirm an exact time</option>
+                  </Field>
+                  {timingMode !== 'keep' && (
+                    <div className="form-grid">
+                      <Field
+                        label={timingMode === 'date' ? 'Deadline date' : 'Deadline / appointment'}
+                        name={timingMode === 'date' ? 'dueDate' : 'dueAt'}
+                        type={timingMode === 'date' ? 'date' : 'datetime-local'}
+                        required
+                        hint={
+                          timingMode === 'exact'
+                            ? 'Exact time uses this device’s timezone.'
+                            : undefined
+                        }
+                      />
+                      <Field
+                        label="Timezone"
+                        name="timezone"
+                        defaultValue={
+                          proposal.timing?.timezone ||
+                          Intl.DateTimeFormat().resolvedOptions().timeZone
+                        }
+                        required
+                      />
+                    </div>
+                  )}
+                </>
+              )}
+              {decision === 'ATTACH' && (
+                <>
+                  <div className="form-grid">
+                    <Field
+                      label="Find another application"
+                      value={search}
+                      onChange={(event) => setSearch(event.target.value)}
+                      maxLength={200}
+                    />
+                    <Button disabled={busy} onClick={searchApplications}>
+                      Search applications
+                    </Button>
+                  </div>
+                  {searched && !matches.length && (
+                    <p className="muted" role="status">
+                      No applications match this search.
+                    </p>
+                  )}
+                  <Field
+                    label="Application"
+                    value={targetId}
+                    onChange={(event) => setTargetId(event.target.value)}
+                    required
+                  >
+                    <option value="">Choose an application</option>
+                    {candidates.map((candidate) => (
+                      <option
+                        key={candidate.applicationId || candidate.id}
+                        value={candidate.applicationId || candidate.id}
+                      >
+                        {candidate.company} / {candidate.roleTitle} · {label(candidate.stage)}
+                      </option>
+                    ))}
+                  </Field>
+                  <label className="checkbox-row">
+                    <input
+                      type="checkbox"
+                      checked={confirmReopen}
+                      onChange={(event) => setConfirmReopen(event.target.checked)}
+                    />
+                    Reopen this application if it is closed or archived
+                  </label>
+                </>
+              )}
+            </div>
+          </details>
         )}
+        <details>
+          <summary>Why this needs a decision</summary>
+          <p className="muted">{item.reason.split(', ').map(label).join(' · ')}</p>
+          <small>Received {dateLabel(item.createdAt)}</small>
+        </details>
         <div className="form-footer">
           <Button
             type="submit"
@@ -317,9 +421,9 @@ function ReviewDecision({ item, onRefresh }) {
             busy={busy}
           >
             {decision === 'ATTACH'
-              ? 'Attach to application'
+              ? 'Add to application'
               : decision === 'NEW'
-                ? 'Create new attempt'
+                ? 'Create separate application'
                 : 'Ignore item'}
           </Button>
         </div>

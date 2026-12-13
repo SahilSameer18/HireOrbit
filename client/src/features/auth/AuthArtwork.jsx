@@ -14,10 +14,13 @@ export function AuthArtwork({ invite }) {
               to HireOrbit.
             </>
           ) : (
-            'HireOrbit'
+            <>
+              Your next
+              <br />
+              move, in view.
+            </>
           )}
         </h2>
-        <p>A private job application tracker to help you stay focused and move forward.</p>
       </div>
       <div className="auth-sculpture" aria-hidden="true">
         <div className="sculpture-shadow" />
@@ -25,7 +28,6 @@ export function AuthArtwork({ invite }) {
         <div className="sculpture-sphere" />
         <div className="sculpture-orbit sculpture-orbit-front" />
       </div>
-      <small>Your search. Your space.</small>
     </section>
   );
 }

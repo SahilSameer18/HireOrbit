@@ -17,7 +17,7 @@ function employmentKind(title) {
 }
 
 /** Explain strong identity, conflicts, and possible new attempts for one candidate. */
-function inspectCandidate(incoming, application) {
+export function inspectCandidate(incoming, application) {
   const reasons = [];
   const sameUrl = incoming.jobUrlKey && incoming.jobUrlKey === application.jobUrlKey;
   const sameNamespace = incoming.externalJobNamespace &&

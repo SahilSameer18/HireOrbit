@@ -1,5 +1,30 @@
 import { ConflictError, NotFoundError } from '../../utils/errors.js';
 
+/** Expose a calendar deadline as a date string, never as an invented midnight UTC instant. */
+export function publicTask(task) {
+  return { ...task, dueDate: task.dueDate?.toISOString().slice(0, 10) || null };
+}
+
+/** Queue one explicit reminder generation; delivery channels and dispatch remain Phase 3. */
+export async function queueTaskReminder(tx, task) {
+  if (!task.remindAt) {
+    return;
+  }
+
+  await tx.notificationOutbox.create({
+    data: {
+      userId: task.userId,
+      taskId: task.id,
+      generation: task.generation,
+      type: 'TASK_REMINDER',
+      channel: 'IN_APP',
+      dedupKey: `task:${task.id}:${task.generation}`,
+      payload: { applicationId: task.applicationId, taskId: task.id },
+      scheduledAt: task.remindAt,
+    },
+  });
+}
+
 /** Keep an undo-safe task snapshot without copying notification payloads or private source content. */
 export function snapshotTask(task) {
   return {
@@ -71,20 +96,7 @@ export async function createTask(tx, { userId, applicationId, originEventId, int
     },
   });
 
-  if (task.remindAt) {
-    await tx.notificationOutbox.create({
-      data: {
-        userId,
-        taskId: task.id,
-        generation,
-        type: 'TASK_REMINDER',
-        channel: 'IN_APP',
-        dedupKey: `task:${task.id}:${generation}`,
-        payload: { applicationId, taskId: task.id },
-        scheduledAt: task.remindAt,
-      },
-    });
-  }
+  await queueTaskReminder(tx, task);
 
   return task;
 }

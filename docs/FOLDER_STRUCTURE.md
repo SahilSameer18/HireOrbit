@@ -86,7 +86,8 @@ HireOrbit/
 │       │   ├── db.js                   [exists: Prisma 7 + pg driver adapter]
 │       │   ├── crypto.js               [exists: opaque tokens & SHA-256 hashing]
 │       │   ├── normalizers.js          [exists: pure URL/company/role keys]
-│       │   └── transaction.js          [exists: owner-scoped advisory transaction lock]
+│       │   ├── transaction.js          [exists: owner-scoped advisory transaction lock]
+│       │   └── pagination.js           [exists: pure keyset cursor parsing/results]
 │       ├── security/                   [Phase 1: owner guards, URL/text sanitizers]
 │       ├── observability/
 │       │   ├── health.routes.js        [exists: endpoint registration only]
@@ -94,18 +95,18 @@ HireOrbit/
 │       │   └── monitor.routes.js       [Optional Phase 0/3: /internal/monitor/health]
 │       ├── jobs/                       [Phase 1/3: durable job lease/fence + /internal/jobs/tick]
 │       └── modules/                    [exists — split each into routes/controller/service/validation]
-│           ├── auth/                   [exists: routes, controller, service, validation, auth.cookies, auth.utils]
-│           ├── applications/           [exists: capture write service; CRUD APIs 1.5, snapshot Phase 4]
+│           ├── auth/                   [exists: auth.* and account.* routes/controllers/services/validation, cookie/email helpers]
+│           ├── applications/           [exists: capture write + record management services, controller/routes/validation]
 │           ├── capture/                [exists: validation/routes/controller/service; manual API + durable ingest]
 │           ├── matching/               [exists: pure policy + owner-scoped candidate/alias service]
 │           ├── lifecycle/              [exists: lifecycle.reducer.js with stage/task intents]
 │           ├── review/                 [exists: validation/routes/controller/service; CAS resolution]
 │           ├── audit/                  [exists: validation/routes/controller/service; compensating undo]
-│           ├── coverage/               [Phase 1/6: capability/health & CoverageGap]
-│           ├── contacts/               [Phase 1/2: Contact & ApplicationContact]
+│           ├── coverage/               [exists: coverage service/controller/routes; adapter recovery in Phase 6]
+│           ├── contacts/               [exists: contact service/controller/routes/validation and owner-safe links]
 │           ├── conversations/          [Phase 2: Conversation, ApplicationThread, 4 requests]
 │           ├── recognition/            [Phase 2: manually authored SHADOW/ACTIVE rules]
-│           ├── tasks/                  [exists: transactional task service; task API 1.5, Guardian Phase 3]
+│           ├── tasks/                  [exists: task persistence/management/policy + API files; Guardian Phase 3]
 │           ├── notifications/          [Phase 3: NotificationOutbox & delivery receipts]
 │           ├── analytics/              [Phase 7: basic counts & outreach templates]
 │           └── integrations/           [Phase 2–5: external I/O only -> hands raw data to capture/]
@@ -156,7 +157,7 @@ HireOrbit/
 - Auth cookie and email helpers belong to the auth module. Backend tests live in
   `server/test/`; root `tests/fixtures/` holds shared sanitized fixtures.
 - CI provisions disposable PostgreSQL, applies migrations, and requires database
-  tests. All 53 backend tests now pass against the configured PostgreSQL database;
+  tests. All 66 backend tests now pass against the configured PostgreSQL database;
   actual GitHub CI execution remains unobserved.
 
 ## Subphases 1.3–1.4 Implemented Boundaries
@@ -167,10 +168,30 @@ HireOrbit/
 - `capture/`, `review/`, `audit/`: each has validation, routes, controller, service.
   Routes only wire middleware/handlers; `app.js` constructs dependencies.
 - `applications/application.service.js`: persists approved capture effects and
-  audit snapshots using the caller's transaction. General CRUD APIs remain 1.5.
+  audit snapshots using the caller's transaction. Record APIs now live in `application-management.service.js`.
 - `tasks/task.service.js`: reconciles affected tasks and unsent in-app outbox rows
   within that transaction. Notification dispatch remains Phase 3.
 - `shared/transaction.js`: serializes capture/review/undo per owner. No schema changes.
 - New backend tests: `normalizers.test.js`, `matching.test.js`, `lifecycle.test.js`,
   `capture.validation.test.js`, and `capture.integration.test.js`. Matching owner
   isolation is exercised in the shared PostgreSQL capture integration suite.
+
+## Subphase 1.5 Implemented Boundaries
+
+- `applications/application-management.service.js` owns list/detail, metadata edits,
+  archive, and version-checked manual event/touchpoint coordination. Existing
+  `application.service.js` remains the transaction-local capture writer.
+- Applications have dedicated routes/controller/validation. Metadata corrections
+  and archives reuse audit snapshots and task reconciliation rather than bypassing them.
+- `contacts/` contains contact routes/controller/service/validation; explicit links
+  verify both owners and the application's version.
+- `tasks/task-management.service.js` owns read/Today and done/cancel/snooze APIs;
+  `task.service.js` remains transactional persistence/outbox generation helpers.
+  `task.policy.js` owns pure deadline grouping and snooze warnings.
+- `coverage/` contains read-only routes/controller/service. No empty validation file
+  was added because it accepts no request payload or filters.
+- `auth/account.*` handles export/deletion separately from login/session operations.
+- `shared/pagination.js` contains pure cursor helpers, with all database predicates
+  and owner checks remaining in feature services.
+- Added `records.integration.test.js` and `task.policy.test.js`. Frontend files and
+  user-provided UI references remain outside this backend subphase.

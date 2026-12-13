@@ -4,7 +4,7 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 — Subphases 1.1–1.4 complete. The backend includes invite-only authentication, conservative matching, a pure lifecycle reducer, transactional capture/review, and version-aware undo. Subphase 1.5 APIs and the 1.6 UI are next; the client remains a scaffold.
+**Status:** Phase 1 — Subphases 1.1–1.5 complete. The backend includes authentication, transactional capture/review/undo, application/contact management, Today/tasks, honest coverage status, and account export/deletion. Subphase 1.6 is the frontend; the client remains a scaffold.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
@@ -30,7 +30,7 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 53 backend tests passed against the configured PostgreSQL
+- Current verification: 66 backend tests passed against the configured PostgreSQL
   database, with no skips. Client lint/build, backend lint, Prisma validation, static
   checks, and 6 Gmail spike tests passed. The updated GitHub CI run was not observed.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
@@ -118,3 +118,64 @@ Optional `timing` uses `timezone` and `confirmed`, with either an offset-bearing
 assessment, or offer timing creates `CONFIRM_DETAILS`. Reminder policies and
 notification delivery belong to Phase 3; current explicitly scheduled outbox items
 are `IN_APP` only. Undo preserves already accepted notifications.
+
+## Record and Account APIs (Subphase 1.5)
+
+All routes require a session; mutations also require the CSRF cookie/header.
+Private authenticated responses use `Cache-Control: no-store`.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/api/v1/applications` | Stable cursor pages; `limit`, `cursor`, `search`, `stage`, `channel`, `archived=true/false` |
+| POST | `/api/v1/applications` | Create through the manual capture contract above; company/role required |
+| GET | `/api/v1/applications/:id` | Application, chronological events, linked contacts, touchpoints, tasks |
+| PATCH | `/api/v1/applications/:id` | Correct metadata with `expectedVersion`; returns an undo `auditId` |
+| POST | `/api/v1/applications/:id/archive` | Soft-archive with `expectedVersion`; cancels open actions, supports undo |
+| POST | `/api/v1/applications/:id/events` | Record a version-checked manual lifecycle event using `captureId` |
+| GET/POST | `/api/v1/applications/:id/touchpoints` | Read or append explicit channel/direction/purpose evidence |
+| GET/POST | `/api/v1/contacts` | Search/page contacts or create an owner-scoped contact |
+| POST | `/api/v1/applications/:id/contacts` | Link an existing owned `contactId` with `expectedVersion` |
+| GET | `/api/v1/tasks` | Cursor pages with `state`, `type`, and optional owned `applicationId` |
+| GET | `/api/v1/today` | Open tasks grouped by actual deadlines, confirmation needs, review count, coverage |
+| POST | `/api/v1/tasks/:id/done`, `/cancel` | Idempotent actions with `expectedGeneration` |
+| POST | `/api/v1/tasks/:id/snooze` | `expectedGeneration` + future `remindAt`; returns `snoozedPastDue` |
+| GET | `/api/v1/coverage` | Per-source capability/health and the current owner's unresolved gaps |
+| GET | `/api/v1/account/export` | Download a consistent JSON snapshot without password/session/invite credential hashes |
+| DELETE | `/api/v1/account` | Reauthenticate with `{ "password": "your-current-password" }`, erase owned records, clear cookies |
+
+Metadata PATCH fields are `company`, `roleTitle`, `jobUrl`, `externalJobId`,
+`externalJobNamespace`, `location`, and `salaryText`. Nullable optional fields can
+be cleared; edit/clear the external job ID and namespace together. Stage changes
+use `/events`, for example:
+
+```json
+{
+  "expectedVersion": 1,
+  "captureId": "22222222-2222-4222-8222-222222222222",
+  "kind": "USER_CORRECTED",
+  "channel": "OTHER",
+  "occurredAt": "2026-12-13T12:00:00Z",
+  "fields": { "stage": "IN_CONTACT" }
+}
+```
+
+Events may also include confirmed `timing` and interview target task/generation
+fields from the capture contract. Retry with the same capture UUID and unchanged
+input. Refresh the application after a mutation to obtain its new version.
+
+Touchpoint creation uses `expectedVersion`, `captureId`, `channel`, `direction`,
+`purpose`, `occurredAt`, and optional `contactId`. A referenced contact must already
+be linked to the application. Plain touchpoints record evidence; use typed events
+for lifecycle/task changes. Contact links and task actions are audited; the undo
+endpoint supports capture/review decisions, metadata edits, and archives.
+
+Snooze changes only reminder timing. Actual `dueAt`/`dueDate` stay unchanged, and
+an overdue deadline stays visible on Today. Public task responses return date-only
+`dueDate` as `YYYY-MM-DD`, interpreted in the task timezone. In-app reminder
+outbox generations are fenced; Phase 3 adds notification delivery and policies.
+
+Account deletion rejects notifications/jobs in flight, removes owned jobs/rules/
+invitations which do not cascade, then deletes the owner and cascading records in
+one transaction. Export covers the current schema; future integrations must extend
+both export and revocation/deletion. Existing account/session secrets are never
+part of the export. No migrations or dependencies were added in 1.5.

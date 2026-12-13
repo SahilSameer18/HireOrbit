@@ -1,6 +1,9 @@
 import { z } from 'zod';
 
-import { ApplicationStage, CaptureSource, EvidenceClass, InteractionChannel } from '../../generated/prisma/enums.ts';
+import {
+  ApplicationStage, CaptureSource, EvidenceClass, InteractionChannel,
+  TouchpointDirection, TouchpointPurpose,
+} from '../../generated/prisma/enums.ts';
 import { isValidTimeZone } from '../../utils/timezone.js';
 import { EVENT_KINDS } from '../lifecycle/lifecycle.reducer.js';
 
@@ -55,6 +58,11 @@ export const captureEnvelopeSchema = z.object({
   timing: timingSchema.optional(),
   targetTaskId: identifier.optional(),
   expectedTaskGeneration: z.number().int().positive().optional(),
+  touchpoint: z.object({
+    direction: z.enum(TouchpointDirection),
+    purpose: z.enum(TouchpointPurpose),
+    contactId: identifier.optional(),
+  }).strict().optional(),
 }).strict().superRefine((capture, context) => {
   if (Boolean(capture.externalEventId) !== Boolean(capture.connectionId)) {
     context.addIssue({ code: 'custom', message: 'Provider event identity requires a connection and event ID' });
@@ -67,6 +75,10 @@ export const captureEnvelopeSchema = z.object({
 
   if (capture.kind === 'USER_CORRECTED' && !capture.fields.stage) {
     context.addIssue({ code: 'custom', message: 'A correction requires a stage' });
+  }
+
+  if (Boolean(capture.touchpoint) !== (capture.kind === 'TOUCHPOINT_RECORDED')) {
+    context.addIssue({ code: 'custom', message: 'Manual touchpoint events require touchpoint details' });
   }
 });
 

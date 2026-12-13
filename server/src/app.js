@@ -23,6 +23,21 @@ import { createReviewRouter } from './modules/review/review.routes.js';
 import { createAuditService } from './modules/audit/audit.service.js';
 import { createAuditController } from './modules/audit/audit.controller.js';
 import { createAuditRouter } from './modules/audit/audit.routes.js';
+import { createApplicationService } from './modules/applications/application-management.service.js';
+import { createApplicationController } from './modules/applications/application.controller.js';
+import { createApplicationRouter } from './modules/applications/application.routes.js';
+import { createContactService } from './modules/contacts/contact.service.js';
+import { createContactController } from './modules/contacts/contact.controller.js';
+import { createContactRouter } from './modules/contacts/contact.routes.js';
+import { createCoverageService } from './modules/coverage/coverage.service.js';
+import { createCoverageController } from './modules/coverage/coverage.controller.js';
+import { createCoverageRouter } from './modules/coverage/coverage.routes.js';
+import { createTaskService } from './modules/tasks/task-management.service.js';
+import { createTaskController } from './modules/tasks/task.controller.js';
+import { createTaskRouter } from './modules/tasks/task.routes.js';
+import { createAccountService } from './modules/auth/account.service.js';
+import { createAccountController } from './modules/auth/account.controller.js';
+import { createAccountRouter } from './modules/auth/account.routes.js';
 import { createHealthController } from './observability/health.controller.js';
 import { createHealthRouter } from './observability/health.routes.js';
 import { createLogger } from './shared/logger.js';
@@ -99,6 +114,11 @@ export function createApp({ env, logger, db = null } = {}) {
     const captureService = createCaptureService({ db });
     const reviewService = createReviewService({ db });
     const auditService = createAuditService({ db });
+    const applicationService = createApplicationService({ db, captureService });
+    const contactService = createContactService({ db });
+    const coverageService = createCoverageService({ db });
+    const taskService = createTaskService({ db, coverageService });
+    const accountService = createAccountService({ db });
 
     app.use('/api/v1', createCaptureRouter({
       ...guards,
@@ -113,6 +133,32 @@ export function createApp({ env, logger, db = null } = {}) {
     app.use('/api/v1', createAuditRouter({
       ...guards,
       controller: createAuditController({ auditService }),
+    }));
+
+    app.use('/api/v1', createApplicationRouter({
+      ...guards,
+      controller: createApplicationController({ applicationService }),
+    }));
+
+    app.use('/api/v1', createContactRouter({
+      ...guards,
+      controller: createContactController({ contactService }),
+    }));
+
+    app.use('/api/v1', createCoverageRouter({
+      ...guards,
+      controller: createCoverageController({ coverageService }),
+    }));
+
+    app.use('/api/v1', createTaskRouter({
+      ...guards,
+      controller: createTaskController({ taskService }),
+    }));
+
+    app.use('/api/v1', createAccountRouter({
+      ...guards,
+      reauthLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 5),
+      controller: createAccountController({ accountService, isProduction: env.NODE_ENV === 'production' }),
     }));
   }
 

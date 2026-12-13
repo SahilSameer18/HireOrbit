@@ -10,6 +10,22 @@ const PURPOSES = {
   OFFER_RECEIVED: 'OFFER', REJECTED: 'REJECTION',
 };
 
+/** Describe the recruitment interaction itself rather than the app's internal act of recording it. */
+function touchpointDirection(kind) {
+  if (['OUTREACH_SENT', 'APPLICATION_CONFIRMED'].includes(kind)) {
+    return 'OUTBOUND';
+  }
+
+  if ([
+    'RECEIPT_RECEIVED', 'RECRUITER_REPLIED', 'SCREENING_REQUESTED', 'ASSESSMENT_REQUESTED',
+    'INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'INTERVIEW_CANCELLED', 'OFFER_RECEIVED', 'REJECTED',
+  ].includes(kind)) {
+    return 'INBOUND';
+  }
+
+  return 'INTERNAL';
+}
+
 /** Normalize structured identity fields without storing raw messages or replacing display text. */
 export function prepareIdentity(fields) {
   return {
@@ -27,6 +43,10 @@ export function snapshotApplication(application) {
   }
 
   return {
+    company: application.company,
+    companyKey: application.companyKey,
+    roleTitle: application.roleTitle,
+    roleKey: application.roleKey,
     stage: application.stage,
     jobUrl: application.jobUrl,
     jobUrlKey: application.jobUrlKey,
@@ -71,6 +91,16 @@ export async function applyCapture(tx, {
 
   if (!current && (!identity.companyKey || !identity.roleKey)) {
     throw new DomainError('A new application requires company and role');
+  }
+
+  if (envelope.touchpoint?.contactId) {
+    const linked = await tx.applicationContact.findFirst({
+      where: { userId, applicationId: current?.id || '', contactId: envelope.touchpoint.contactId },
+    });
+
+    if (!linked) {
+      throw new NotFoundError('Linked contact not found');
+    }
   }
 
   const event = lifecycleEvent(capture, { timezone: owner.timezone, userConfirmed, reviewed, envelope });
@@ -160,8 +190,9 @@ export async function applyCapture(tx, {
       applicationId: application.id,
       captureEventId: capture.id,
       channel: envelope.channel,
-      direction: envelope.kind === 'OUTREACH_SENT' ? 'OUTBOUND' : 'INTERNAL',
-      purpose: PURPOSES[envelope.kind] || 'OTHER',
+      direction: envelope.touchpoint?.direction || touchpointDirection(envelope.kind),
+      purpose: envelope.touchpoint?.purpose || PURPOSES[envelope.kind] || 'OTHER',
+      contactId: envelope.touchpoint?.contactId,
       occurredAt: new Date(envelope.occurredAt),
     },
   });

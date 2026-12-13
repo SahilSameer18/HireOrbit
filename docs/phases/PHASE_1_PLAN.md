@@ -129,7 +129,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ---
 
-## Subphase 1.5 — Applications, Tasks, Coverage & Export/Delete APIs
+## Subphase 1.5 — Applications, Tasks, Coverage & Export/Delete APIs *(Completed — 2026-12-13)*
 
 **Scope:** Remaining Phase 1 REST endpoints under `/api/v1` (with strict owner scoping).
 
@@ -140,7 +140,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - `POST /api/v1/applications`, `PATCH /api/v1/applications/:id` (with `expectedVersion`), `POST /api/v1/applications/:id/archive`, `POST /api/v1/applications/:id/events`, `GET/POST /api/v1/applications/:id/touchpoints`, and `/contacts`.
 2. **Tasks & Today (`modules/tasks/`):**
    - `GET /api/v1/today` & `GET /api/v1/tasks` (due, overdue, upcoming, and `CONFIRM_DETAILS` actions).
-   - `POST /api/v1/tasks/:id/done` (idempotent), `POST /api/v1/tasks/:id/snooze` (updates `remindAt` without altering `actualDueAt`; returns warning flag if snoozed past due), `POST /api/v1/tasks/:id/cancel`.
+   - `POST /api/v1/tasks/:id/done` (idempotent), `POST /api/v1/tasks/:id/snooze` (updates `remindAt` without altering the existing `dueAt`/`dueDate` deadline fields; returns warning flag if snoozed past due), `POST /api/v1/tasks/:id/cancel`.
 3. **Coverage baseline (`modules/coverage/`):**
    - `GET /api/v1/coverage` — reports capability (`ASSISTED`, `DISABLED`, `UNSUPPORTED`) vs. health (`UNKNOWN` / `DISCONNECTED`) and explicit gaps (honest no-Gmail state).
 4. **Account Export & Deletion (`modules/auth/`):**
@@ -148,7 +148,13 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - `DELETE /api/v1/account` — requires password re-authentication; deletes all user data, tasks, outbox, receipts, audit logs, and sessions.
 
 ### Deliverable & Exit Check
-- Supertest suite passes against Neon for pagination stability, `409` version conflicts, `404` cross-user isolation, task snooze/done, and full account deletion.
+- [x] Applications list/detail/create/edit/archive/events/touchpoints, contacts/list/link, Today/tasks, coverage, and export/delete endpoints implemented with owner/session/CSRF checks.
+- [x] Stable keyset pagination, search/filtering, concurrent version conflicts, duplicate event/touchpoint retries, and same-owner contact linking pass against PostgreSQL.
+- [x] Snooze preserves actual deadlines and fences reminder generations; done/cancel are idempotent. Date-only API values remain calendar dates in task timezones, and overdue deadlines remain visible on Today.
+- [x] Metadata correction/archive audits support version-aware undo. Ordinary follow-ups are cancelled when recruiting advances to assessment/interview.
+- [x] Export is a consistent owner-only snapshot excluding credential hashes. Password-confirmed deletion rejects in-flight work and removes jobs/rules/invitations plus cascading user records while preserving other accounts.
+- [x] All **66 backend tests passed against PostgreSQL with zero skips**; 6 spike tests, backend/client lint, client build, Prisma validation, static checks, and diff whitespace checks passed. The 1.5 PostgreSQL suite was also rerun after the final touchpoint-direction correction and passed.
+- **Boundaries:** backend only; the 1.6 UI is not started. Source adapters remain disconnected/disabled, reminder dispatch is Phase 3, and contacts/task actions are audited without general undo support. No dependency or migration added.
 
 ---
 

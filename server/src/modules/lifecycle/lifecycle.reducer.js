@@ -6,7 +6,7 @@ export const EVENT_KINDS = [
   'RECRUITER_REPLIED', 'SCREENING_REQUESTED', 'ASSESSMENT_REQUESTED',
   'INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'INTERVIEW_CANCELLED',
   'OFFER_RECEIVED', 'REJECTED', 'USER_ACCEPTED', 'USER_JOINED',
-  'USER_WITHDRAWN', 'USER_CLOSED', 'USER_CORRECTED',
+  'USER_WITHDRAWN', 'USER_CLOSED', 'USER_CORRECTED', 'TOUCHPOINT_RECORDED',
 ];
 
 const STAGE_FOR_EVENT = {
@@ -135,11 +135,14 @@ export function reduceApplication(previousState, event) {
     nextState.appliedAt = event.occurredAt;
   }
 
-  if (!late && !['LISTING_SAVED', 'RECEIPT_RECEIVED'].includes(event.kind)) {
+  if (!late && !['LISTING_SAVED', 'RECEIPT_RECEIVED', 'TOUCHPOINT_RECORDED'].includes(event.kind)) {
     nextState.lastMeaningfulAt = event.occurredAt;
   }
 
-  if (event.kind === 'RECRUITER_REPLIED' || event.kind === 'OFFER_RECEIVED') {
+  if ([
+    'RECRUITER_REPLIED', 'SCREENING_REQUESTED', 'ASSESSMENT_REQUESTED',
+    'INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'OFFER_RECEIVED',
+  ].includes(event.kind)) {
     taskChanges.cancelTypes.push('COLD_FOLLOWUP', 'PORTAL_CHECKIN');
   }
 

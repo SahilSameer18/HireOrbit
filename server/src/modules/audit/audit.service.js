@@ -13,6 +13,13 @@ function applicationRestoration(snapshot, now) {
   }
 
   return {
+    // Older capture snapshots predate editable company/role fields; leave those fields untouched.
+    ...(snapshot.company !== undefined ? {
+      company: snapshot.company,
+      companyKey: snapshot.companyKey,
+      roleTitle: snapshot.roleTitle,
+      roleKey: snapshot.roleKey,
+    } : {}),
     stage: snapshot.stage,
     jobUrl: snapshot.jobUrl,
     jobUrlKey: snapshot.jobUrlKey,
@@ -82,7 +89,7 @@ export function createAuditService({ db }) {
         return { auditId: id, undone: true, alreadyUndone: true };
       }
 
-      if (!['CAPTURE_APPLIED', 'REVIEW_IGNORED'].includes(audit.action)) {
+      if (!['CAPTURE_APPLIED', 'REVIEW_IGNORED', 'APPLICATION_EDITED', 'APPLICATION_ARCHIVED'].includes(audit.action)) {
         throw new DomainError('This audit operation cannot be undone');
       }
 
@@ -101,11 +108,11 @@ export function createAuditService({ db }) {
         throw new ConflictError('Another request already claimed this undo');
       }
 
-      const capture = await tx.captureEvent.findFirst({
+      const capture = audit.afterDiff.captureEventId ? await tx.captureEvent.findFirst({
         where: { id: audit.afterDiff.captureEventId, userId },
-      });
+      }) : null;
 
-      if (!capture) {
+      if (['CAPTURE_APPLIED', 'REVIEW_IGNORED'].includes(audit.action) && !capture) {
         throw new NotFoundError();
       }
 
@@ -162,12 +169,14 @@ export function createAuditService({ db }) {
           },
         });
 
-        await tx.captureEvent.update({ where: { id: capture.id }, data: { state: 'IGNORED' } });
-        await tx.reviewItem.updateMany({
-          where: { userId, captureEventId: capture.id, state: 'APPROVED' },
-          data: { state: 'SUPERSEDED', version: { increment: 1 } },
-        });
-        await setReceiptState(tx, userId, capture.normalizedFields.envelope, 'IGNORED');
+        if (capture) {
+          await tx.captureEvent.update({ where: { id: capture.id }, data: { state: 'IGNORED' } });
+          await tx.reviewItem.updateMany({
+            where: { userId, captureEventId: capture.id, state: 'APPROVED' },
+            data: { state: 'SUPERSEDED', version: { increment: 1 } },
+          });
+          await setReceiptState(tx, userId, capture.normalizedFields.envelope, 'IGNORED');
+        }
       }
 
       await tx.auditLog.create({

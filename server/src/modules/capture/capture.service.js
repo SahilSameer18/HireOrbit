@@ -4,6 +4,7 @@ import { ConflictError, NotFoundError } from '../../utils/errors.js';
 import { applyCapture, lifecycleEvent, prepareIdentity } from '../applications/application.service.js';
 import { reduceApplication } from '../lifecycle/lifecycle.reducer.js';
 import { createMatchingService } from '../matching/matching.service.js';
+import { inspectCandidate } from '../matching/matching.policy.js';
 import { captureEnvelopeSchema } from './capture.validation.js';
 
 /** Build the source receipt identity from server-scoped provider identity or a manual capture UUID. */
@@ -49,10 +50,15 @@ export function createCaptureService({ db }) {
   const matching = createMatchingService();
 
   /** Commit a confirmed unambiguous capture or persist one review item, with retry-safe receipts. */
-  async function ingest({ userId, envelope: input }) {
+  async function ingest({ userId, envelope: input, applicationId, expectedVersion }) {
     const envelope = captureEnvelopeSchema.parse(input);
-    const identity = prepareIdentity(envelope.fields);
-    const requestHash = hashToken(JSON.stringify({ ...envelope, captureId: undefined }));
+    let identity = prepareIdentity(envelope.fields);
+    const requestHash = hashToken(JSON.stringify({
+      ...envelope,
+      captureId: undefined,
+      applicationId,
+      expectedVersion,
+    }));
 
     return withOwnerTransaction(db, userId, async (tx) => {
       const receiptKey = receiptIdentity(userId, envelope);
@@ -85,6 +91,32 @@ export function createCaptureService({ db }) {
         throw new NotFoundError();
       }
 
+      let target = null;
+
+      if (applicationId) {
+        target = await tx.application.findFirst({ where: { id: applicationId, userId } });
+
+        if (!target) {
+          throw new NotFoundError();
+        }
+
+        if (target.version !== expectedVersion || target.archivedAt) {
+          throw new ConflictError('Application changed or was archived');
+        }
+
+        // Bind manual events to the selected record while retaining idempotency over the original request.
+        const knownFields = {};
+
+        for (const key of ['company', 'roleTitle', 'jobUrl', 'externalJobId', 'externalJobNamespace', 'location', 'salaryText']) {
+          if (target[key]) {
+            knownFields[key] = target[key];
+          }
+        }
+
+        envelope.fields = { ...knownFields, ...envelope.fields };
+        identity = prepareIdentity(envelope.fields);
+      }
+
       const now = new Date();
       const capture = await tx.captureEvent.create({
         data: {
@@ -104,10 +136,22 @@ export function createCaptureService({ db }) {
 
       await tx.sourceReceipt.create({ data: { ...receiptKey, disposition: 'RECEIVED' } });
 
-      const match = await matching.findMatch(tx, {
-        userId,
-        incoming: { ...identity, kind: envelope.kind, occurredAt: envelope.occurredAt },
-      });
+      const incoming = { ...identity, kind: envelope.kind, occurredAt: envelope.occurredAt };
+      let match;
+
+      if (target) {
+        const candidate = inspectCandidate(incoming, target);
+
+        match = {
+          decision: candidate.reasons.length ? 'NEEDS_REVIEW' : 'MATCH',
+          applicationId: target.id,
+          identity,
+          candidates: [candidate],
+          reasons: candidate.reasons,
+        };
+      } else {
+        match = await matching.findMatch(tx, { userId, incoming });
+      }
       const current = match.applicationId ? await tx.application.findFirst({
         where: { id: match.applicationId, userId },
       }) : null;
@@ -169,6 +213,7 @@ export function createCaptureService({ db }) {
         applicationId: match.applicationId,
         envelope,
         userConfirmed,
+        expectedVersion,
         now,
       });
       await setReceiptState(tx, userId, envelope, 'COMMITTED');

@@ -4,7 +4,7 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 — Subphases 1.1–1.5 complete. The backend includes authentication, transactional capture/review/undo, application/contact management, Today/tasks, honest coverage status, and account export/deletion. Subphase 1.6 is the frontend; the client remains a scaffold.
+**Status:** Phase 1 — Subphases 1.1–1.5 complete; 1.6 is in progress. The React client now includes private authentication, Today, applications/detail, review, Quick Capture, settings, and coverage. Its approved design is Pearl + Ink with locally hosted Geist typography. Full Phase 1 sign-off remains pending the remaining end-to-end exit checks.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
@@ -58,7 +58,30 @@ cd client
 npm ci
 npm run dev
 ```
-Vite proxies `/api/*` requests to `http://localhost:3000`. Run `npm run lint` and `npm run build` to verify.
+Vite proxies `/api/*` requests to `http://localhost:3000`. Keep both development
+servers running. Run `npm test`, `npm run lint`, `npm run build`, and
+`npm run format:check` in `client/` to verify. Use `npm run format` to format source
+and tests.
+
+Open `/login` for existing accounts or `/invite` to accept a CLI-created invitation.
+The invitation form accepts the generated code and matching email; no public
+signup or social sign-in is implemented. An optional `/invite?token=...` link is
+read once and its token removed from the visible URL.
+
+### Frontend Layout and Theme
+
+- `components/layout/AppLayout.jsx` owns navigation and global capture;
+  `routes/AppRoutes.jsx` contains route declarations only.
+- `api/http.js` handles HTTP, CSRF, and structured errors. Shared React hooks live
+  in `hooks/`, providers in `context/`, and page/form implementations in `features/`.
+- Change semantic colours, font, radii, and motion in `src/styles/theme.css`.
+  Shared UI, auth artwork, and custom dropdown styles live in separate stylesheets.
+- Geist is bundled through `@fontsource-variable/geist`; it needs no external font
+  request. Radix Select supplies accessible menu behavior; React Router handles
+  navigation. No Three.js, Lenis, or GSAP runtime is required for this UI.
+- Automatic source adapters and notification delivery remain disconnected or
+  unavailable. The UI displays actual API capability and health, rather than
+  treating configuration flags as working coverage.
 
 ### Repository Static Checks & Invites
 ```powershell

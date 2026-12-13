@@ -1,0 +1,169 @@
+@layer components {
+  .auth-layout {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    min-height: 100dvh;
+    padding: 24px;
+    gap: 24px;
+    background: var(--color-surface);
+  }
+
+  .auth-art {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow: hidden;
+    min-height: 650px;
+    padding: 36px;
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius-panel);
+    background: var(--color-surface-soft);
+    color: var(--color-text);
+  }
+
+  .auth-art > .brand,
+  .auth-art > small,
+  .auth-art-copy {
+    position: relative;
+    z-index: 2;
+  }
+
+  .auth-art-copy {
+    margin: 60px 0 auto;
+  }
+  .auth-art h2 {
+    max-width: 420px;
+    font-size: clamp(38px, 4vw, 58px);
+    font-weight: 550;
+    line-height: 1.08;
+    letter-spacing: -0.055em;
+  }
+  .auth-art p {
+    max-width: 280px;
+    margin-top: 18px;
+    color: var(--color-text-muted);
+    font-size: 16px;
+    line-height: 1.6;
+  }
+  .auth-art small {
+    color: var(--color-text-muted);
+    margin-top: 340px;
+  }
+
+  /* A still pearl sphere and elliptical orbit reproduce the approved auth composition without a WebGL runtime. */
+  .auth-sculpture {
+    position: absolute;
+    width: 420px;
+    height: 320px;
+    bottom: 65px;
+    left: 50%;
+    transform: translateX(-50%) rotate(-25deg);
+  }
+  .sculpture-sphere {
+    position: absolute;
+    width: 200px;
+    height: 200px;
+    top: 60px;
+    left: 110px;
+    border-radius: 50%;
+    background: radial-gradient(
+      circle at 30% 22%,
+      var(--color-sculpture-light) 8%,
+      var(--color-sculpture-mid) 58%,
+      var(--color-sculpture-shade) 100%
+    );
+    box-shadow: inset -10px -12px 28px var(--color-sculpture-shadow);
+  }
+  .sculpture-orbit {
+    position: absolute;
+    left: -5px;
+    top: 88px;
+    width: 430px;
+    height: 145px;
+    border-radius: 50%;
+    border: 2px solid var(--color-sculpture-shade);
+    box-shadow: 0 3px 0 var(--color-sculpture-light);
+  }
+  .sculpture-orbit-back {
+    clip-path: inset(0 0 50% 0);
+  }
+  .sculpture-orbit-front {
+    clip-path: inset(50% 0 0 0);
+  }
+  .sculpture-shadow {
+    position: absolute;
+    left: 70px;
+    top: 220px;
+    width: 300px;
+    height: 60px;
+    border-radius: 50%;
+    background: var(--color-sculpture-shadow);
+    filter: blur(20px);
+    transform: rotate(25deg);
+  }
+
+  .auth-form {
+    align-self: center;
+    width: min(400px, 100%);
+    margin: auto;
+    padding: 36px 10px;
+  }
+  .auth-form h1 {
+    font-size: 32px;
+    font-weight: 600;
+    letter-spacing: -0.04em;
+  }
+  .auth-form > p {
+    margin: 12px 0 30px;
+    color: var(--color-text-muted);
+  }
+  .auth-form .button-primary {
+    width: 100%;
+  }
+  .auth-footnote {
+    text-align: center;
+    font-size: 13px;
+    color: var(--color-text-muted);
+    margin-top: 24px;
+  }
+
+  @media (max-width: 760px) {
+    .auth-layout {
+      display: block;
+      padding: 0;
+    }
+    .auth-art {
+      min-height: 270px;
+      border: 0;
+      border-bottom: 1px solid var(--color-border);
+      border-radius: 0;
+      padding: 24px;
+      gap: 30px;
+    }
+    .auth-art-copy {
+      margin: 0;
+      max-width: 60%;
+    }
+    .auth-art h2 {
+      font-size: 32px;
+    }
+    .auth-art p {
+      font-size: 13px;
+      line-height: 1.5;
+      margin-top: 10px;
+    }
+    .auth-art > small {
+      display: none;
+    }
+    .auth-sculpture {
+      left: auto;
+      right: -145px;
+      bottom: -45px;
+      transform: rotate(-25deg) scale(0.65);
+    }
+    .auth-form {
+      padding: 32px 24px;
+    }
+  }
+}

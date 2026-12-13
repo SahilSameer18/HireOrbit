@@ -74,6 +74,22 @@ reliability over cleverness.
 - Existing deviations should be corrected during an explicitly scoped cleanup
   or relevant authorized change, not through unrelated repository-wide refactors.
 
+## Frontend File Responsibilities
+
+- `routes/AppRoutes.jsx` declares routes only. Session checks belong in
+  `routes/ProtectedRoute.jsx`; shared navigation, capture, and the page outlet
+  belong in `components/layout/AppLayout.jsx`.
+- `api/` contains framework-independent HTTP/CSRF/error handling. Shared React
+  hooks belong in `hooks/`; feature-specific hooks stay with their feature.
+- Keep feature pages and forms in `features/<feature>/`. Shared presentation
+  components belong in `components/`; do not put business logic in route files.
+- Theme colours, fonts, radii, and motion tokens belong in `styles/theme.css`.
+  Reuse semantic tokens rather than hardcoding colours across pages. Keep auth
+  artwork and dropdown styling in their corresponding stylesheet.
+- Keep fonts local, menus keyboard accessible, dialogs focus-contained, and
+  reduced-motion preferences respected. Do not introduce animation libraries
+  without a concrete approved interaction that needs them.
+
 ## Reliability and Security
 
 - Treat request bodies, query parameters, headers, uploads, and other external

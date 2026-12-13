@@ -158,14 +158,14 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ---
 
-## Subphase 1.6 — Minimal Phase 1 UI & Exit Gate Verification
+## Subphase 1.6 — Minimal Phase 1 UI & Exit Gate Verification *(In progress)*
 
-**Scope:** Pure Tailwind CSS frontend for the first working vertical slice and final Phase 1 sign-off.
+**Scope:** React frontend with Tailwind/CSS semantic styling for the first working vertical slice and final Phase 1 sign-off. React Router handles navigation; Radix Select provides accessible custom dropdown behavior. Geist is locally bundled. Approved visual direction: Pearl + Ink, with the light orbital auth composition.
 
 ### Tasks
 1. **Client core (`client/src/`):**
    - `api/` fetch wrapper (credentials included, CSRF header, typed `401`/`409`/`422` handling).
-   - `context/` Auth & Coverage context; `routes/` protected route guard; `components/` pure Tailwind primitives (layout shell, table, badges, modal, toast).
+   - `context/` auth & workspace/coverage providers; shared hooks in `hooks/`; `routes/` route declarations and protected guard; reusable styled components, with Radix Select for menu behavior.
 2. **Essential Phase 1 screens only (`client/src/features/`):**
    - **Auth:** Invite Accept & Login screens.
    - **Today (`features/today/`):** Due/overdue/upcoming tasks (`Done` / `Snooze` actions), pending review count, and honest source coverage notice.
@@ -174,3 +174,15 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 3. **Phase 1 Exit Gate Verification:**
    - Run `node scripts/static-checks.mjs`, `server` `npm test` (real Neon concurrency + isolation), and `client` `npm run lint` + `npm run build`.
    - Verify end-to-end manual flow in browser: Accept invite → Login → Quick Capture → Review/Confirm → Application timeline & ActionTask appear on Today → Done/Snooze & Undo work → Export JSON works—with **zero reliance on Gmail or Telegram**.
+
+### Implementation and Verification Progress (2026-12-13)
+
+- [x] Client auth/session/CSRF handling, protected routes, global capture, and shared UI implemented.
+- [x] Today, applications/detail, review, settings/export/delete, and honest coverage views implemented against existing APIs.
+- [x] `AppLayout.jsx` owns shared layout; `AppRoutes.jsx` declares routes only. Shared React hooks are separate from framework-independent HTTP code.
+- [x] Pearl + Ink semantic tokens, locally bundled Geist, light orbital auth artwork, and custom Radix dropdowns implemented. Menus retain original form values and portal inside native dialogs.
+- [x] Client regression tests (8), lint with zero warnings, production build, formatting, static checks, and Gmail spike tests (6) passed during this UI work.
+- [x] All 66 backend tests rerun against configured PostgreSQL with required DB checks and zero skips after the theme pass.
+- [x] Browser checks observed login, capture, detail/timeline, date-only interview tasks, snooze warning, Done, metadata undo, contact linking, and touchpoint recording. Current theme pass checked actual Geist rendering, stage-filter submission, dialog menu placement, keyboard selection, desktop auth, and mobile invite layout.
+- [ ] Finish the complete Phase 1 browser exit flow, including review resolution and a verified exported download. Invite acceptance was verified via the API; browser acceptance itself remains unverified.
+- [ ] Final Phase 1 sign-off after all exit gates pass. Do not treat the theme update as completion of this subphase.

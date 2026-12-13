@@ -129,3 +129,37 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
 - **Verified:** all **66 backend tests passed against PostgreSQL/Neon, zero skips**, including the existing auth/capture/undo suites and new pagination, concurrency, contact/touchpoint ownership, snooze/deadline, archive/undo, coverage, export, and deletion tests. The 1.5 PostgreSQL suite passed again after the final touchpoint-direction correction (10 tests). Only uniquely named synthetic fixtures were created/deleted.
 - **Other checks passed:** 6 Gmail spike tests, backend/client lint, client production build, Prisma validation, static security checks, and Git diff whitespace checks. Reviewed implementation structure and function comments.
 - Updated this log, the existing Phase 1 plan, folder guide, and README/API contracts. No new plan documents, dependencies, schema migrations, commits, or pushes. UI implementation remains 1.6; notification delivery and external integration work remain later phases. GitHub Actions execution was not observed here.
+
+## Subphase 1.6 — Client Implementation and Pearl + Ink Theme (In Progress, 2026-12-13)
+
+- Implemented the React client against existing auth, application/contact, capture,
+  task, review/undo, settings/export/delete, and coverage APIs. Real session cookies
+  and CSRF headers are used; 202 captures go to review, stale writes remain explicit,
+  and date-only deadlines keep their calendar day. Capture/event retries preserve
+  intent UUIDs. Wrong deletion passwords no longer clear an otherwise valid session.
+- Separated route-only `AppRoutes.jsx`, guarded `ProtectedRoute.jsx`, shared
+  `components/layout/AppLayout.jsx`, framework-independent `api/`, React `hooks/`,
+  context providers, and feature pages/forms. Added Prettier for readable source.
+- Replaced the initial cobalt direction with the user-approved Option 3: Pearl +
+  Ink semantic tokens, locally bundled Geist, restrained monochrome navigation and
+  actions, a light pearl sphere/orbit auth composition, and matching favicon.
+- Added accessible Radix dropdowns with keyboard/typeahead behavior, selected
+  indicators, original form values, and dialog-aware portal containers. Shared,
+  auth, and dropdown styles have separate files; colours remain in `theme.css`.
+- Browser evidence: real login/capture/detail, interview events and Today task,
+  snooze-past-deadline warning with unchanged date, Done, metadata undo, contacts
+  and touchpoints were observed. Theme verification confirmed rendered Geist,
+  filter submission (`stage=INTERVIEW`), dialog menus, keyboard selection, desktop
+  sign-in and 390px invite composition without horizontal overflow.
+- **Verified:** 8 client tests, warning-free client lint, production build,
+  formatting checks, static security checks, 6 Gmail spike tests, and all 66 backend
+  tests against configured PostgreSQL (zero skips). Git diff whitespace checks
+  passed. CI now also runs client tests and formatting; actual Actions execution
+  remains unobserved. No schema changes, commits, or pushes.
+- **Remaining exit checks:** full review resolution and confirmed export download
+  in the browser; browser invite acceptance remains unverified (API acceptance
+  was exercised). A previous in-app browser download wait timed out, so no download
+  success is claimed. Phase 1.6 and Phase 1 remain in progress.
+- Updated the existing plan, folder guide, README, and engineering boundaries;
+  no separate planning document was created. External adapters and delivery remain
+  later phases; this UI does not imply connected sources or notifications.

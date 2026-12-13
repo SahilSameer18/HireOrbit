@@ -1,0 +1,51 @@
+/* Change semantic tokens here to reskin every feature without editing page markup. */
+:root {
+  color-scheme: light;
+  --color-background: #f0f0ee;
+  --color-surface: #ffffff;
+  --color-surface-soft: #f7f7f5;
+  --color-surface-selected: #e8e9e5;
+  --color-inverse: #20211f;
+  --color-inverse-raised: #343632;
+  --color-text: #20211f;
+  --color-text-muted: #656760;
+  --color-text-inverse: #ffffff;
+  --color-text-inverse-muted: #c6c8c1;
+  --color-accent: #20211f;
+  --color-accent-hover: #3b3d37;
+  --color-accent-soft: #e8e9e5;
+  --color-accent-text: #353730;
+  --color-border: #dedfd9;
+  --color-focus: #53564d;
+  --color-success: #256448;
+  --color-success-soft: #e8f3ec;
+  --color-danger: #a02f3e;
+  --color-danger-soft: #fff0f1;
+  --color-warning: #77500d;
+  --color-warning-soft: #fff6df;
+  --radius-small: 8px;
+  --radius-panel: 18px;
+  --radius-shell: 26px;
+  --shadow-shell: 0 16px 64px rgb(32 33 31 / 4%);
+  --shadow-floating: 0 16px 48px rgb(32 33 31 / 12%);
+  --shadow-menu: 0 8px 30px rgb(32 33 31 / 12%), 0 2px 5px rgb(32 33 31 / 5%);
+  --color-overlay: rgb(32 33 31 / 35%);
+  --color-sculpture-light: #ffffff;
+  --color-sculpture-mid: #e4e4df;
+  --color-sculpture-shade: #b9bbb3;
+  --color-sculpture-shadow: rgb(32 33 31 / 14%);
+  --font-ui: 'Geist Variable', 'Geist', sans-serif;
+  --space-page: clamp(20px, 3.6vw, 52px);
+  --motion-fast: 160ms;
+  --motion-normal: 240ms;
+  --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* Tailwind utilities share the same palette; raw colour values belong above only. */
+@theme inline {
+  --color-canvas: var(--color-background);
+  --color-panel: var(--color-surface);
+  --color-ink: var(--color-text);
+  --color-muted: var(--color-text-muted);
+  --color-brand: var(--color-accent);
+}

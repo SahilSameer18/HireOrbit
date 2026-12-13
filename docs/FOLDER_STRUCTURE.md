@@ -47,18 +47,24 @@ HireOrbit/
 │   ├── index.html
 │   ├── package.json
 │   ├── vite.config.js                  [Phase 1: add @tailwindcss/vite + /api proxy]
-│   ├── public/                         [Phase 5: optional PWA manifest/icons]
+│   ├── public/                         [exists: monochrome favicon; PWA remains Phase 5]
+│   ├── test/                           [exists: HTTP, timezone/date, and safe-link regressions]
 │   └── src/
 │       ├── App.jsx
 │       ├── main.jsx
 │       ├── index.css
-│       ├── api/                        [Phase 1: fetch wrapper, CSRF, typed errors]
-│       ├── components/                 [Phase 1: pure Tailwind UI primitives]
-│       ├── context/                    [Phase 1: auth & coverage/health state]
-│       ├── hooks/                      [Phase 1]
-│       ├── routes/                     [Phase 1: protected routes]
+│       ├── api/                        [exists: framework-independent HTTP, CSRF, errors]
+│       ├── components/                 [exists: shared UI, Modal, Select, AuthBoundary]
+│       │   └── layout/                 [exists: AppLayout.jsx navigation/outlet/global capture]
+│       ├── context/                    [exists: auth & workspace/coverage providers]
+│       ├── hooks/                      [exists: useAuth, useWorkspace, useResource]
+│       ├── routes/                     [exists: route-only AppRoutes + ProtectedRoute]
+│       ├── styles/                     [exists: theme tokens, components, auth, dropdowns]
 │       ├── pwa/                        [Phase 5: optional SW static cache + share target]
 │       └── features/
+│           ├── auth/                   [exists: AuthPage + decorative AuthArtwork]
+│           ├── shared/                 [exists: enum labels, dates, safe external links]
+│           ├── tasks/                  [exists: generation-checked task action controls]
 │           ├── today/                  [Phase 1: first slice]
 │           ├── applications/           [Phase 1: first slice (table + timeline)]
 │           ├── review/                 [Phase 1: first slice (exceptions + undo)]
@@ -195,3 +201,20 @@ HireOrbit/
   and owner checks remaining in feature services.
 - Added `records.integration.test.js` and `task.policy.test.js`. Frontend files and
   user-provided UI references remain outside this backend subphase.
+
+## Subphase 1.6 Implemented Frontend Boundaries (In Progress)
+
+- `App.jsx` composes router, authentication, and startup boundary. `AppRoutes.jsx`
+  declares routes; `ProtectedRoute.jsx` guards private features. `AppLayout.jsx`
+  owns navigation, page outlet, and global Quick Capture.
+- `api/http.js` is independent of React. Shared hooks live in `hooks/`, with auth
+  and workspace providers in `context/`. Feature pages/forms remain with their feature.
+- `components/Select.jsx` shares keyboard/typeahead behavior via Radix Select,
+  retains original values for native FormData, and portals menus inside dialogs.
+- `styles/theme.css` owns Pearl + Ink design tokens. Shared component rules,
+  dropdowns, and decorative auth composition have separate stylesheets. Geist is
+  bundled locally from the font package; no external font host is required.
+- `client/test/` covers HTTP/CSRF/error semantics, date-only timezone handling,
+  timestamp precision, and safe external URLs. Prettier supplies consistent spacing.
+- Full Phase 1 completion is pending the remaining browser exit checks recorded
+  in the existing Phase 1 plan.

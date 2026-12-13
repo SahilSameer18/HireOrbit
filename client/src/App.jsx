@@ -1,9 +1,17 @@
-import React from 'react'
+import { BrowserRouter } from 'react-router-dom';
+import { AuthProvider } from './context/AuthContext';
+import { AppRoutes } from './routes/AppRoutes';
+import { AuthBoundary } from './components/AuthBoundary';
 
-const App = () => {
+/** Compose shared providers; feature behavior lives with its corresponding page. */
+export default function App() {
   return (
-    <div>App</div>
-  )
+    <BrowserRouter>
+      <AuthProvider>
+        <AuthBoundary>
+          <AppRoutes />
+        </AuthBoundary>
+      </AuthProvider>
+    </BrowserRouter>
+  );
 }
-
-export default App

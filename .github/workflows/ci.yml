@@ -61,8 +61,10 @@ jobs:
         working-directory: client
         run: npm ci
 
-      - name: Lint and build client
+      - name: Test, lint, format-check and build client
         working-directory: client
         run: |
+          npm test
           npm run lint
+          npm run format:check
           npm run build

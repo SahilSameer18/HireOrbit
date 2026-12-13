@@ -1,0 +1,158 @@
+# HireOrbit — Target Folder Structure & Phased Growth
+
+Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
+Naming: **HireOrbit** | Shared package (when needed): `@hireorbit/contracts` | Tagline: *"You apply. HireOrbit tracks. You act when something needs attention."*
+
+> **Rule:** Add folders only when their phase begins. Do not pre-create empty Phase 1+ module scaffolds during Phase 0.
+
+---
+
+## Target Layout (By Phase)
+
+```text
+HireOrbit/
+├── .gitignore                          [Day 1]
+├── AGENTS.md                           [Day 1: project rules & doc-update policy]
+├── README.md                           [Day 1]
+├── docker-compose.yml                  [Phase 1: local PostgreSQL]
+├── .github/workflows/ci.yml            [Phase 1: lint, unit + Postgres tests, static checks, build]
+│
+├── docs/
+│   ├── DEVLOG.md                       [Day 1: Phase 0 decisions & re-estimates]
+│   ├── FOLDER_STRUCTURE.md             [Day 1: this reference]
+│   ├── plan/
+│   │   └── HIREORBIT_MASTER_PLAN_V4_2.md  [Day 1: single canonical specification]
+│   ├── phases/                        [exists: PHASE_1_PLAN.md and subphase progress]
+│   ├── archive/
+│   │   └── hireorbit-master-plan-v4.md [Day 1: archived v4.0]
+│   ├── PRIVACY.md                      [Phase 1/8]
+│   ├── OPERATIONS.md                   [Phase 3/8]
+│   └── TESTING.md                      [Phase 1/8]
+│
+├── spikes/                             [Day 1 / Phase 0 throwaway experiments only]
+│   ├── README.md
+│   ├── gmail-scope/                    [metadata vs. readonly check]
+│   ├── telegram/                       [bot pairing & phone alert test]
+│   ├── scheduler/                      [external cron + cold-start test]
+│   └── extension/                      [minimal MV3 quick-capture prototype]
+│
+├── tests/
+│   ├── fixtures/
+│   │   ├── emails/                     [Day 1: committed sanitized email fixtures]
+│   │   ├── portals/                    [Phase 4: synthetic portal HTML fixtures]
+│   │   └── private/                    [Day 1, gitignored: raw Phase 0 samples only]
+│   └── e2e/                            [Phase 4/8: Playwright + unpacked MV3 Chromium]
+│
+├── client/                             [Day 1]
+│   ├── index.html
+│   ├── package.json
+│   ├── vite.config.js                  [Phase 1: add @tailwindcss/vite + /api proxy]
+│   ├── public/                         [Phase 5: optional PWA manifest/icons]
+│   └── src/
+│       ├── App.jsx
+│       ├── main.jsx
+│       ├── index.css
+│       ├── api/                        [Phase 1: fetch wrapper, CSRF, typed errors]
+│       ├── components/                 [Phase 1: pure Tailwind UI primitives]
+│       ├── context/                    [Phase 1: auth & coverage/health state]
+│       ├── hooks/                      [Phase 1]
+│       ├── routes/                     [Phase 1: protected routes]
+│       ├── pwa/                        [Phase 5: optional SW static cache + share target]
+│       └── features/
+│           ├── today/                  [Phase 1: first slice]
+│           ├── applications/           [Phase 1: first slice (table + timeline)]
+│           ├── review/                 [Phase 1: first slice (exceptions + undo)]
+│           ├── capture/                [Phase 1/5: quick-paste & mobile fallback]
+│           ├── coverage/               [Phase 1/6: capability/health & gap recovery]
+│           ├── settings/               [Phase 1–3: invites, pairings, export/delete]
+│           └── analytics/              [Phase 7: basic counts by channel/stage]
+│
+├── server/                             [Day 1]
+│   ├── .env.example                    [Day 1]
+│   ├── package.json                    [Day 1]
+│   ├── server.js                       [Day 1: HTTP boot + graceful shutdown]
+│   ├── prisma.config.js                [exists: migration CLI configuration]
+│   ├── test/                           [exists: backend unit/HTTP and Postgres integration tests]
+│   ├── prisma/                         [exists: schema.prisma + Phase 1 migration]
+│   └── src/
+│       ├── app.js                      [Day 1: Express + same-origin client/dist serving]
+│       ├── config/
+│       │   ├── env.js                  [Day 1: Zod-validated env]
+│       │   └── platform-capabilities.json  [Phase 0/4: single source of truth; copy/serve to extension]
+│       ├── middleware/                 [exists: requireSession, csrf, requestId, rateLimit, validate, errorHandler]
+│       ├── utils/                      [exists: errors, asyncHandler, timezone only]
+│       ├── shared/                     [exists: infra — logger, db, crypto; normalizers in 1.3]
+│       │   ├── logger.js               [exists: Pino logger with secret/mail redaction]
+│       │   ├── db.js                   [exists: Prisma 7 + pg driver adapter]
+│       │   ├── crypto.js               [exists: opaque tokens & SHA-256 hashing]
+│       │   └── normalizers.js          [Phase 1.3: normalizeUrl, normalizeCompany, roleKey]
+│       ├── security/                   [Phase 1: owner guards, URL/text sanitizers]
+│       ├── observability/
+│       │   ├── health.routes.js        [exists: endpoint registration only]
+│       │   ├── health.controller.js    [exists: liveness/readiness handlers]
+│       │   └── monitor.routes.js       [Optional Phase 0/3: /internal/monitor/health]
+│       ├── jobs/                       [Phase 1/3: durable job lease/fence + /internal/jobs/tick]
+│       └── modules/                    [exists — split each into routes/controller/service/validation]
+│           ├── auth/                   [exists: routes, controller, service, validation, auth.cookies, auth.utils]
+│           ├── applications/           [Phase 1/4: records, timeline, single ApplicationSnapshot]
+│           ├── capture/                [Phase 1: turns external/manual data into standard CaptureEnvelope]
+│           ├── matching/               [Phase 1: candidate ranking, CompanyAlias]
+│           ├── lifecycle/              [Phase 1: pure reduceApplication()]
+│           ├── review/                 [Phase 1: CAS transactional review resolution]
+│           ├── audit/                  [Phase 1: AuditLog & version-aware undo]
+│           ├── coverage/               [Phase 1/6: capability/health & CoverageGap]
+│           ├── contacts/               [Phase 1/2: Contact & ApplicationContact]
+│           ├── conversations/          [Phase 2: Conversation, ApplicationThread, 4 requests]
+│           ├── recognition/            [Phase 2: manually authored SHADOW/ACTIVE rules]
+│           ├── tasks/                  [Phase 3: Guardian rules & ActionTask]
+│           ├── notifications/          [Phase 3: NotificationOutbox & delivery receipts]
+│           ├── analytics/              [Phase 7: basic counts & outreach templates]
+│           └── integrations/           [Phase 2–5: external I/O only -> hands raw data to capture/]
+│               ├── gmail/              [Phase 2: OAuth, Pub/Sub, history.list, transient parser]
+│               ├── telegram/           [Phase 3: pairing, BotAction callbacks, commands]
+│               ├── extension/          [Phase 4: pairing codes & scoped tokens]
+│               └── calendar/           [Phase 5: optional .ics export]
+│
+├── extension/                          [Phase 4: production Chrome MV3 unpacked extension]
+│   ├── manifest.json
+│   ├── background/                     [Service worker & offline UUID retry queue]
+│   ├── adapters/                       [Per-host adapters gated by copied/served capabilities]
+│   ├── capture/                        [Highlight > JSON-LD > adapter > meta plain-text JD]
+│   ├── popup/
+│   └── shared/
+│
+├── scheduler/                          [Phase 3: production Cloudflare Worker cron caller]
+│   ├── src/worker.js
+│   └── wrangler.toml
+│
+├── packages/contracts/                 [Later: `@hireorbit/contracts` once client & server share code]
+│
+└── scripts/
+    ├── static-checks.mjs               [exists: ban Gmail send calls, raw mail logs, & tracked private fixtures]
+    ├── create-invite.mjs               [exists: CLI helper to mint single-use invite tokens]
+    ├── parser-report.mjs               [Phase 2: shadow rule accuracy scoring]
+    ├── smoke.mjs                       [Phase 8: controlled pilot smoke test]
+    └── backup-restore.mjs              [Phase 8: encrypted export & restore check]
+```
+
+---
+
+## Architectural Guardrails for Future Phases
+1. **Single `platform-capabilities.json`:** Maintain one canonical file (`server/src/config/platform-capabilities.json`) and copy it into `extension/` during its build step (or serve it from the API) so rules never drift.
+2. **Same-origin dev & prod:** Express serves `client/dist` in production ([server/src/app.js](../server/src/app.js)); Vite proxies `/api` to Express in dev (`client/vite.config.js` in Phase 1).
+3. **`integrations/*` → `capture/` boundary:** Integration adapters talk to external APIs and return minimal normalized inputs; `capture/` is the single owner of building standard capture envelopes and `SourceReceipt` idempotency.
+4. **Minimal Phase 1 frontend:** Start with `today`, `applications`, and `review` only—avoid empty feature directories until needed.
+5. **Secrets & private fixtures:** Keep `.env*`, `.dev.vars*`, `*token*.json`, `tests/fixtures/private/`, and `spikes/**/private/` gitignored, and enforce with a CI check failing if any file under `tests/fixtures/private/` is tracked.
+6. **Workspaces:** Only add a root `package.json` for npm workspaces once `client/`, `server/`, or `@hireorbit/contracts` actually share code.
+
+## Implemented Backend Boundaries (Phase 1.2 Review)
+
+- `app.js` constructs services/controllers and injects dependencies into routers.
+- Routes register paths and middleware only; controllers handle HTTP responses.
+- Auth database operations, including session lookup, live in `auth.service.js`.
+- `middleware/requireSession.js` handles authentication context; `middleware/csrf.js`
+  handles Origin/Referer and CSRF checks. Only configured `APP_ORIGIN` is trusted.
+- Auth cookie and email helpers belong to the auth module. Backend tests live in
+  `server/test/`; root `tests/fixtures/` holds shared sanitized fixtures.
+- CI provisions disposable PostgreSQL, applies migrations, and requires database
+  tests. Expanded integration checks still need a successful run after this review.

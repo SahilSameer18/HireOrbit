@@ -1,0 +1,68 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: hireorbit
+          POSTGRES_PASSWORD: local_ci_only
+          POSTGRES_DB: hireorbit_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U hireorbit -d hireorbit_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://hireorbit:local_ci_only@localhost:5432/hireorbit_test
+      DIRECT_URL: postgresql://hireorbit:local_ci_only@localhost:5432/hireorbit_test
+      REQUIRE_DB_TESTS: '1'
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+
+      - name: Static security checks
+        run: node scripts/static-checks.mjs
+
+      - name: Install server dependencies
+        working-directory: server
+        run: npm ci
+
+      - name: Validate & generate Prisma client
+        working-directory: server
+        run: |
+          npx prisma validate
+          npx prisma generate
+          npm run prisma:deploy
+
+      - name: Run server tests
+        working-directory: server
+        run: npm test
+
+      - name: Run Gmail spike regression tests
+        run: node --test spikes/gmail-scope/check-gmail.test.mjs
+
+      - name: Install client dependencies
+        working-directory: client
+        run: npm ci
+
+      - name: Lint and build client
+        working-directory: client
+        run: |
+          npm run lint
+          npm run build

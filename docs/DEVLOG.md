@@ -1,0 +1,101 @@
+# HireOrbit Development & Decision Log
+
+Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
+Target layout: [FOLDER_STRUCTURE.md](FOLDER_STRUCTURE.md)  
+Phase 1 breakdown: [PHASE_1_PLAN.md](phases/PHASE_1_PLAN.md)
+
+---
+
+## 2026-12-12 — Initial Repository Baseline
+- Renamed canonical specification references from ApplyPilot to **HireOrbit**.
+- Added root `.gitignore` (protecting `.env`, `.dev.vars`, secrets, and private email fixtures), `server/.env.example`, and baseline Express `/api/v1/health` + `/api/v1/ready` endpoints.
+- **Naming & Phase 1 Guardrails:**
+  - Canonical package name (when needed): `@hireorbit/contracts`; Telegram bot display name: `HireOrbit` (`hireorbit_*_bot`).
+  - Keep **one** `platform-capabilities.json` source and copy/serve it to `extension/` at build/runtime rather than maintaining two copies.
+  - `integrations/*` handles external I/O only; `capture/` converts adapter outputs into the unified capture envelope.
+  - Phase 1 UI starts strictly with `today`, `applications`, and `review` (plus Vite `/api` dev proxy and Express same-origin `client/dist` serving).
+  - CI static check must fail if any file in `tests/fixtures/private/` or `spikes/**/private/` is tracked by git.
+  - **Documentation update rule:** After every completed phase and subphase, always update `docs/DEVLOG.md`, the active `docs/phases/PHASE_*.md` plan, `docs/FOLDER_STRUCTURE.md` (if structure changed), and `README.md` (if status, setup, or commands changed).
+
+---
+
+## Phase 0 — Feasibility Spike Checklist & Decisions (3–4 Focused Days Cap)
+
+### 1. Channel & Portal Confirmation Audit
+Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs` (`messages.list` counts only, no bodies read; `Apply/Reply-Matched` counts are unvalidated keyword-filter estimates, not manually audited confirmation totals):
+- **Internshala:** `385` total / `370` apply/reply-matched
+- **LinkedIn:** `284` total / `60` apply/reply-matched *(Easy Apply & alerts; external Apply still requires extension/assisted capture)*
+- **Naukri:** `139` total / `134` apply/reply-matched
+- **Wellfound:** `45` total / `44` apply/reply-matched
+- **Cutshort:** `24` total / `5` apply/reply-matched *(chat-first; partial email coverage)*
+- **Instahyre:** `10` total / `2` apply/reply-matched *(sparse email footprint; matches §1.6 profile-unlock behavior)*
+- **Foundit (`7`/`1`), Unstop (`2`/`0`), Ashby (`1`/`1`), Hirist/Superset/Greenhouse/Lever/Workday/SmartRecruiters/Workable/Zoho/Darwinbox (`0`)**
+- **Cold email / direct recruiter threads:** Active (`15` `OUTREACH_SENT` + `Direct/Unknown` threads in 180d exploratory scan).
+- **Chosen v1 adapter order:** **Phase 1 (Core) → Phase 2 (Gmail-first, provisional `gmail.readonly`) → Phase 3 (Guardian + Telegram) → Phase 4 (Desktop Extension for Instahyre/Cutshort/external LinkedIn).** *(Telegram + external scheduler Phase 0 spike deferred to Phase 3 kickoff by owner decision.)*
+
+### 2. Gmail Scope & Sync Experiment (Decision Rule D15)
+- **Exploratory scan (250 messages, 180d window, `qFilter=true`, in-memory only):** Re-ran tightened `spikes/gmail-scope/check-gmail.mjs` (`6/6` synthetic unit tests passing) via Desktop OAuth Testing mode on `hireorbit-517610`.
+- **Cleaned exploratory counts (unvalidated regex signals, not manually audited ground truth):**
+  - `NEWSLETTER_OR_DIGEST`: `73` (separated out from job events)
+  - `OUTREACH_SENT`: `15` (headers-only) vs `15` (with body)
+  - `APPLICATION_CONFIRMED`: `2` vs `8` (`Direct/Unknown=6`, `Internshala=2`)
+  - `ASSESSMENT_REQUESTED`: `1` vs `2`
+  - `INTERVIEW_INVITED`: `0` vs `1`
+  - `OFFER_RECEIVED`: `0` vs `1`
+  - `REJECTED`: `0` vs `2`
+  - `RECRUITER_OR_PORTAL_UPDATE`: `7` vs `47`
+  - Actionable date-token check (`4` candidates): `0` in Subject, `2` ONLY in Body, `2` unmatched.
+- **Provisional `D15` decision:** Keep **`gmail.readonly`** (transient in-memory parsing only, zero raw email persisted) as the **provisional** scope choice. The exploratory scan suggests body access catches confirmations, updates, and body-only dates missed by headers, while the small actionable count (`4`) and unvalidated regexes require confirmation against manually labelled examples in Phase 2 `SHADOW` evaluation. Note also that `qFilter=true` uses body search (unavailable under `gmail.metadata`).
+- **API throttling observation:** Confirmed structured `403` error reason **`rateLimitExceeded`** during the 250-message full fetch; shared cooldown + exponential jittered backoff recovered cleanly. In Phase 2, keep `MAX_SYNC_MESSAGES_PER_RUN` bounded (`50–100`), pre-screen headers before fetching full bodies, and handle `429` + `403 (rateLimitExceeded/userRateLimitExceeded)` backoff cleanly.
+- **Google OAuth Testing mode / 7-day token expiry notes:** Verified Desktop OAuth Testing mode works with test user added; 7-day refresh UX required in Phase 2.
+- **Pub/Sub ₹0 feasibility vs. 15–30 min polling fallback:** `Cloud Pub/Sub API` enabled without billing prompt; still verify topic/push subscription creation billing-free in Phase 2 (polling fallback ready).
+
+### 3. External Scheduler & Hosting Cold-Start Spike
+- **Host / DB quotas checked:** Neon PostgreSQL live connection & Prisma 7 `@prisma/adapter-pg` verified (`DATABASE_URL` pooled + `DIRECT_URL` direct). Render & Cloudflare Cron deferred to Phase 3 kickoff.
+- **Chosen scheduler / Telegram off-browser test:** Deferred to Phase 3 (per owner decision; keep native portal/calendar reminders active until Phase 3 verifies remote alerting at ₹0).
+
+### 4. Optional Independent Watchdog (Hard Cap: ≤ 2 Hours)
+- **Status:** Deferred to Phase 3 (optional P2).
+
+### 5. Re-estimated Phase 1–8 Effort
+- **Phase 1 broken into 6 subphases:** See [PHASE_1_PLAN.md](phases/PHASE_1_PLAN.md).
+
+---
+
+## Phase 1 — Subphase 1.1 Completed (2026-12-13)
+- Added `scripts/static-checks.mjs` banning Gmail send calls/scopes, raw email fields in logs, missing `.gitignore` rules, and git-tracked private fixtures/secrets.
+- Added `server/src/shared/crypto.js` (`generateOpaqueToken`, `hashToken`, `timingSafeEqualText`) with unit tests (`server/test/crypto.test.js`).
+- Defined Phase 1 relational tables in `server/prisma/schema.prisma` (with owner-aware composite foreign keys) and applied migration `20261213120543_phase1_core` (including partial unique index on `CaptureEvent(userId, connectionId, externalEventId)`) onto Neon PostgreSQL.
+- Added `.github/workflows/ci.yml`.
+- **Verified:** `node scripts/static-checks.mjs` passed, `npx prisma migrate status` up to date, `server` `npm test` passed (`11/11`), and `client` `npm run lint` + `npm run build` passed.
+
+## Phase 1 — Subphase 1.2 Completed (2026-12-13)
+- Installed `argon2` (Argon2id password hashing) and `supertest` in `server/`.
+- Extracted `server/src/middleware/` (`requestId.js`, `rateLimit.js`, `validate.js`, `errorHandler.js`, `auth.js`) and `server/src/utils/` (`errors.js`, `asyncHandler.js`, `cookies.js`, `timezone.js`) so services never import from `middleware/`.
+- Implemented `server/src/modules/auth/` with clean 4-file separation (`auth.validation.js`, `auth.controller.js`, `auth.service.js`, `auth.routes.js`) covering `POST /api/v1/auth/invite/accept` (CAS single-use invite claim), `POST /api/v1/auth/login` (session rotation), `POST /api/v1/auth/logout`, `GET /api/v1/me`, and `PATCH /api/v1/me/preferences` (IANA timezone validation), plus `scripts/create-invite.mjs`.
+- **Verified:** `node scripts/static-checks.mjs` passed, `server` `npm test` passed (`12/12`, including live Neon integration tests for invite replay, CSRF/Origin rejection, logout revocation, and two-user isolation/composite FKs), and `client` `npm run lint` + `npm run build` passed.
+
+## Phase 1.2 — Review Fixes and Structure Cleanup (2026-12-13)
+
+- Made auth/health route files registration-only and moved dependency construction into `app.js`. Added `observability/health.controller.js` without a pass-through service.
+- Replaced combined `middleware/auth.js` with `requireSession.js` and `csrf.js`. Session database lookups now live in `auth.service.js`. Moved cookie/email helpers to `auth.cookies.js` / `auth.utils.js`; timezone utilities contain timezone logic only.
+- Prevented parser/third-party error messages from echoing submitted data into logs/responses; added an `INVALID_JSON` response and regression test.
+- Limited quiet hours to valid clock values. Removed request-Host origin trust and rejected malformed/null Origin values.
+- Serialized owner preference merges with a parameterized PostgreSQL row lock inside a transaction to prevent lost concurrent partial updates. No schema migration required.
+- Added tests for session expiry/revocation, CSRF rejection, origin rules, cookie flags, auth limiting, input privacy, and preferences. Expanded database tests for simultaneous preference edits, expired invites, and simultaneous invite acceptance.
+- CI now provisions disposable PostgreSQL 17, applies migrations, requires DB tests via `REQUIRE_DB_TESTS=1`, and runs Gmail spike regression tests.
+- **Actually verified locally:** 21 backend tests passed with DB access disabled; 1 DB integration test skipped. All 6 Gmail spike tests passed; backend lint, client lint/build, static security checks, and Prisma schema validation passed. Confirmed the required-DB guard fails when configuration is absent. Reviewed changed files and imports; Git metadata is unavailable.
+- **Pending:** Expanded PostgreSQL tests and actual GitHub CI execution. No local PostgreSQL/Docker is installed; no live Neon data or schema was changed. Gmail parser validation and later phase features remain outside this cleanup.
+
+## Phase 1.2 — Readability Follow-up (2026-12-13)
+
+- Expanded long route registrations, dependency construction, nested database selects, and test setup. Added blank lines between logical steps and replaced nested error-message ternaries with straightforward conditionals.
+- Added comments explaining token hashing, invite claims and rollback, session lifetime, preference locking, cookie access, CSRF checks, and safe error responses. No intended behavior changes.
+- Saved the spacing, explicit control flow, and intent-comment conventions in `AGENTS.md` for future work.
+- **Verified:** 21 backend tests passed; 1 PostgreSQL integration test skipped with database access explicitly disabled. Backend lint and static checks passed. Reviewed the changed files. README and folder documentation were reviewed and remain accurate; no setup or layout changes in this follow-up. Database/CI verification remains pending as recorded above.
+
+### Function Comments Follow-up
+
+- Added concise comments immediately above every controller/service/router factory, service function, and controller handler in the current auth and health modules, plus endpoint-purpose and transaction callback comments.
+- Updated `AGENTS.md` to require these function comments in future controller, service, and route files.
+- **Verified:** lint, syntax checks on all five affected JavaScript files, and static security checks passed. Comments only; behavior tests were not rerun. README, phase status, and file layout remain unchanged.

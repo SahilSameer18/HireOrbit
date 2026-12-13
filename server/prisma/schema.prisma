@@ -1,0 +1,583 @@
+generator client {
+  provider               = "prisma-client"
+  output                 = "../src/generated/prisma"
+  moduleFormat           = "esm"
+  generatedFileExtension = "ts"
+  importFileExtension    = "ts"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum CaptureSource {
+  EXTENSION
+  GMAIL
+  PWA_SHARE
+  QUICK_CAPTURE
+  TELEGRAM
+  CSV
+  CALENDAR
+  FORWARD
+  MANUAL
+}
+
+enum InteractionChannel {
+  LINKEDIN
+  NAUKRI
+  WELLFOUND
+  INTERNSHALA
+  INSTAHYRE
+  CUTSHORT
+  CAREERS_PAGE
+  COLD_EMAIL
+  WHATSAPP
+  TELEGRAM
+  REFERRAL
+  PHONE
+  OTHER
+  UNKNOWN
+}
+
+enum TouchpointDirection {
+  OUTBOUND
+  INBOUND
+  INTERNAL
+}
+
+enum TouchpointPurpose {
+  DISCOVERED
+  SUBMITTED
+  OUTREACH
+  FOLLOWUP
+  REPLY
+  SCREENING
+  ASSESSMENT
+  INTERVIEW
+  DOCUMENTS
+  OFFER
+  REJECTION
+  OTHER
+}
+
+enum ApplicationStage {
+  SAVED
+  OUTREACH_SENT
+  APPLIED
+  IN_CONTACT
+  SCREENING
+  ASSESSMENT
+  INTERVIEW
+  OFFER
+  ACCEPTED
+  JOINED
+  REJECTED
+  WITHDRAWN
+  CLOSED
+}
+
+enum CaptureEventState {
+  RECEIVED
+  COMMITTED
+  NEEDS_REVIEW
+  IGNORED
+  FAILED
+}
+
+enum EvidenceClass {
+  USER_CONFIRMED
+  SUPPORTED_CONFIRMATION
+  KNOWN_THREAD
+  CANDIDATE_MATCH
+  WEAK_MATCH
+  RULE_EXTRACTED
+  UNKNOWN
+}
+
+enum ReviewState {
+  PENDING
+  APPROVED
+  REJECTED
+  SUPERSEDED
+}
+
+enum ReviewPriority {
+  URGENT
+  NORMAL
+  LOW
+}
+
+enum ActionTaskType {
+  COLD_FOLLOWUP
+  PORTAL_CHECKIN
+  POST_INTERVIEW_FOLLOWUP
+  REPLY_REQUIRED
+  ASSESSMENT_DEADLINE
+  INTERVIEW
+  OFFER_DEADLINE
+  CONFIRM_DETAILS
+  RECONNECT_SOURCE
+}
+
+enum ActionTaskState {
+  OPEN
+  DONE
+  CANCELLED
+  SUPERSEDED
+}
+
+enum JobState {
+  PENDING
+  LEASED
+  SUCCEEDED
+  FAILED
+  DEAD_LETTER
+  CANCELLED
+}
+
+enum OutboxState {
+  QUEUED
+  SENDING
+  ACCEPTED
+  FAILED
+  CANCELLED
+}
+
+enum NotificationChannel {
+  TELEGRAM
+  IN_APP
+  EXTENSION
+  WEB_PUSH
+}
+
+enum ContactKind {
+  RECRUITER
+  HIRING_MANAGER
+  REFERRAL
+  COORDINATOR
+  OTHER
+}
+
+enum SourceCapability {
+  AUTOMATIC_VALIDATED
+  ASSISTED
+  UNSUPPORTED
+  DISABLED
+}
+
+enum SourceHealth {
+  HEALTHY
+  STALE
+  DISCONNECTED
+  DEGRADED
+  UNKNOWN
+}
+
+enum CoverageGapState {
+  OPEN
+  RESOLVED
+  ACKNOWLEDGED
+}
+
+enum RuleState {
+  DRAFT
+  SHADOW
+  ACTIVE
+  DISABLED
+}
+
+enum RequestKind {
+  REPLY_REQUIRED
+  DOCUMENT_REQUIRED
+  ASSESSMENT_REQUIRED
+  INTERVIEW_CONFIRMATION
+}
+
+enum BotActionType {
+  CONFIRM_CAPTURE
+  IGNORE_CAPTURE
+  MARK_TASK_DONE
+  SNOZE_TASK
+  MARK_SENT
+  SKIP_TASK
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  timezone     String   @default("Asia/Kolkata")
+  settings     Json     @default("{}")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions           Session[]
+  applications       Application[]
+  contacts           Contact[]
+  captureEvents      CaptureEvent[]
+  sourceReceipts     SourceReceipt[]
+  touchpoints        Touchpoint[]
+  applicationEvents  ApplicationEvent[]
+  companyAliases     CompanyAlias[]
+  reviewItems        ReviewItem[]
+  actionTasks        ActionTask[]
+  notificationOutbox NotificationOutbox[]
+  coverageGaps       CoverageGap[]
+  botActions         BotAction[]
+  auditLogs          AuditLog[]
+}
+
+model Invite {
+  id              String    @id @default(cuid())
+  tokenHash       String    @unique
+  allowedEmail    String
+  expiresAt       DateTime
+  usedAt          DateTime?
+  createdByUserId String?
+  createdAt       DateTime  @default(now())
+
+  @@index([allowedEmail])
+}
+
+model Session {
+  id        String    @id @default(cuid())
+  userId    String
+  tokenHash String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model Application {
+  id                   String           @id @default(cuid())
+  userId               String
+  company              String
+  companyKey           String
+  roleTitle            String
+  roleKey              String
+  jobUrl               String?
+  jobUrlKey            String?
+  externalJobId        String?
+  externalJobNamespace String?
+  location             String?
+  salaryText           String?
+  stage                ApplicationStage @default(APPLIED)
+  appliedAt            DateTime?
+  lastMeaningfulAt     DateTime?
+  version              Int              @default(1)
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+  archivedAt           DateTime?
+
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contacts    ApplicationContact[]
+  touchpoints Touchpoint[]
+  events      ApplicationEvent[]
+  tasks       ActionTask[]
+
+  @@unique([id, userId])
+  @@index([userId, stage, archivedAt])
+  @@index([userId, companyKey])
+  @@index([userId, jobUrlKey])
+  @@index([userId, externalJobNamespace, externalJobId])
+}
+
+model Contact {
+  id         String      @id @default(cuid())
+  userId     String
+  name       String
+  company    String?
+  companyKey String?
+  role       String?
+  email      String?
+  profileUrl String?
+  kind       ContactKind @default(RECRUITER)
+  noFollowUp Boolean     @default(false)
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications ApplicationContact[]
+  touchpoints  Touchpoint[]
+  tasks        ActionTask[]
+
+  @@unique([id, userId])
+  @@index([userId, companyKey])
+}
+
+model ApplicationContact {
+  userId        String
+  applicationId String
+  contactId     String
+  createdAt     DateTime @default(now())
+
+  application Application @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Cascade)
+  contact     Contact     @relation(fields: [contactId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@id([applicationId, contactId])
+  @@index([userId, contactId])
+}
+
+model CaptureEvent {
+  id               String             @id @default(cuid())
+  userId           String
+  connectionId     String?
+  captureId        String
+  captureSource    CaptureSource
+  channel          InteractionChannel
+  externalEventId  String?
+  externalThreadId String?
+  kind             String
+  normalizedFields Json
+  evidenceClass    EvidenceClass
+  ruleVersion      String?
+  occurredAt       DateTime
+  receivedAt       DateTime           @default(now())
+  state            CaptureEventState  @default(RECEIVED)
+
+  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  touchpoints Touchpoint[]
+  events      ApplicationEvent[]
+  reviewItem  ReviewItem?
+
+  @@unique([id, userId])
+  @@unique([userId, captureId])
+  @@index([userId, state, receivedAt])
+}
+
+model SourceReceipt {
+  id               String    @id @default(cuid())
+  userId           String
+  sourceKey        String
+  externalEventKey String
+  disposition      String
+  processedAt      DateTime  @default(now())
+  expiryAt         DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, sourceKey, externalEventKey])
+  @@index([userId, expiryAt])
+}
+
+model Touchpoint {
+  id             String              @id @default(cuid())
+  userId         String
+  applicationId  String
+  captureEventId String?
+  contactId      String?
+  channel        InteractionChannel
+  direction      TouchpointDirection
+  purpose        TouchpointPurpose
+  occurredAt     DateTime
+  createdAt      DateTime            @default(now())
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application  Application   @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Cascade)
+  captureEvent CaptureEvent? @relation(fields: [captureEventId, userId], references: [id, userId], onDelete: NoAction)
+  contact      Contact?      @relation(fields: [contactId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@index([userId, applicationId, occurredAt])
+}
+
+model ApplicationEvent {
+  id             String            @id @default(cuid())
+  userId         String
+  applicationId  String
+  captureEventId String?
+  eventType      String
+  causalKey      String?
+  occurredAt     DateTime
+  recordedAt     DateTime          @default(now())
+  metadata       Json              @default("{}")
+  previousStage  ApplicationStage?
+  newStage       ApplicationStage?
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application  Application   @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Cascade)
+  captureEvent CaptureEvent? @relation(fields: [captureEventId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@unique([userId, applicationId, causalKey])
+  @@index([userId, applicationId, occurredAt])
+}
+
+model CompanyAlias {
+  id                  String   @id @default(cuid())
+  userId              String
+  aliasKey            String
+  confirmedCompanyKey String
+  confirmedAt         DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, aliasKey])
+}
+
+model ReviewItem {
+  id              String         @id @default(cuid())
+  userId          String
+  captureEventId  String
+  candidates      Json           @default("[]")
+  proposedChanges Json
+  reason          String
+  priority        ReviewPriority @default(NORMAL)
+  state           ReviewState    @default(PENDING)
+  version         Int            @default(1)
+  resolvedAt      DateTime?
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  captureEvent CaptureEvent @relation(fields: [captureEventId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([captureEventId, userId])
+  @@index([userId, state, priority, createdAt])
+}
+
+model ActionTask {
+  id            String          @id @default(cuid())
+  userId        String
+  applicationId String?
+  contactId     String?
+  type          ActionTaskType
+  logicalKey    String
+  title         String
+  dueAt         DateTime?
+  dueDate       DateTime?       @db.Date
+  remindAt      DateTime?
+  timezone      String          @default("Asia/Kolkata")
+  state         ActionTaskState @default(OPEN)
+  generation    Int             @default(1)
+  originEventId String?
+  policyKey     String
+  completedAt   DateTime?
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+
+  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application?         @relation(fields: [applicationId, userId], references: [id, userId], onDelete: NoAction)
+  contact     Contact?             @relation(fields: [contactId, userId], references: [id, userId], onDelete: NoAction)
+  outboxItems NotificationOutbox[]
+
+  @@unique([id, userId])
+  @@unique([userId, logicalKey, generation])
+  @@index([userId, state, dueAt])
+  @@index([userId, state, dueDate])
+}
+
+model NotificationOutbox {
+  id                String              @id @default(cuid())
+  userId            String
+  taskId            String?
+  generation        Int                 @default(1)
+  type              String
+  channel           NotificationChannel
+  dedupKey          String
+  payload           Json                @default("{}")
+  scheduledAt       DateTime
+  state             OutboxState         @default(QUEUED)
+  attempts          Int                 @default(0)
+  nextAttemptAt     DateTime?
+  leaseUntil        DateTime?
+  lastErrorCode     String?
+  providerMessageId String?
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+
+  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task ActionTask? @relation(fields: [taskId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@unique([userId, dedupKey])
+  @@index([state, nextAttemptAt, scheduledAt])
+}
+
+model Job {
+  id            String    @id @default(cuid())
+  type          String
+  userId        String?
+  connectionId  String?
+  payloadIds    Json      @default("{}")
+  dedupKey      String?   @unique
+  state         JobState  @default(PENDING)
+  attempts      Int       @default(0)
+  runAfter      DateTime  @default(now())
+  leaseUntil    DateTime?
+  fenceToken    Int       @default(0)
+  lastErrorCode String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  @@index([state, runAfter, leaseUntil])
+}
+
+model CoverageGap {
+  id            String           @id @default(cuid())
+  userId        String
+  sourceKey     String
+  connectionId  String?
+  capability    SourceCapability
+  observedFrom  DateTime
+  observedUntil DateTime?
+  reason        String
+  state         CoverageGapState @default(OPEN)
+  createdAt     DateTime         @default(now())
+  updatedAt     DateTime         @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, sourceKey, state])
+}
+
+model RecognitionRule {
+  id              String    @id @default(cuid())
+  ownerScope      String    @default("SYSTEM")
+  ruleKey         String
+  version         Int
+  eventKind       String
+  validatedConfig Json
+  state           RuleState @default(SHADOW)
+  qualityGateRef  String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@unique([ownerScope, ruleKey, version])
+}
+
+model BotAction {
+  id              String        @id @default(cuid())
+  userId          String
+  bindingId       String
+  actionType      BotActionType
+  targetId        String
+  expectedVersion Int
+  expiresAt       DateTime
+  consumedAt      DateTime?
+  createdAt       DateTime      @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+}
+
+model AuditLog {
+  id              String    @id @default(cuid())
+  userId          String
+  entityType      String
+  entityId        String
+  action          String
+  beforeDiff      Json      @default("{}")
+  afterDiff       Json      @default("{}")
+  expectedVersion Int
+  revertedAt      DateTime?
+  expiresAt       DateTime?
+  createdAt       DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@index([userId, entityType, entityId])
+}

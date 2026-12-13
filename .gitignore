@@ -1,0 +1,45 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+.dev.vars
+.dev.vars.*
+*.pem
+*.key
+*.p12
+credentials*.json
+client_secret*.json
+*token*.json
+
+# Build & generated outputs
+dist/
+build/
+**/dist/
+.vite/
+server/src/generated/
+
+# Logs & runtime
+logs/
+*.log
+npm-debug.log*
+.pid
+.seed
+
+# Private Phase 0 / test fixtures (never commit real emails, resumes, or tokens)
+tests/fixtures/private/
+fixtures/private/
+spikes/**/private/
+*.eml
+*.mbox
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+*.swp
+*.swo

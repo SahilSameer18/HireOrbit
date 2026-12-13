@@ -14,6 +14,15 @@ import { requestIdMiddleware } from './middleware/requestId.js';
 import { createAuthRouter } from './modules/auth/auth.routes.js';
 import { createAuthController } from './modules/auth/auth.controller.js';
 import { createAuthService } from './modules/auth/auth.service.js';
+import { createCaptureService } from './modules/capture/capture.service.js';
+import { createCaptureController } from './modules/capture/capture.controller.js';
+import { createCaptureRouter } from './modules/capture/capture.routes.js';
+import { createReviewService } from './modules/review/review.service.js';
+import { createReviewController } from './modules/review/review.controller.js';
+import { createReviewRouter } from './modules/review/review.routes.js';
+import { createAuditService } from './modules/audit/audit.service.js';
+import { createAuditController } from './modules/audit/audit.controller.js';
+import { createAuditRouter } from './modules/audit/audit.routes.js';
 import { createHealthController } from './observability/health.controller.js';
 import { createHealthRouter } from './observability/health.routes.js';
 import { createLogger } from './shared/logger.js';
@@ -81,6 +90,30 @@ export function createApp({ env, logger, db = null } = {}) {
     });
 
     app.use('/api/v1', authRouter);
+
+    // All domain writes share the same session owner and browser CSRF requirements.
+    const guards = {
+      sessionGuard: requireSession({ authService }),
+      csrfGuard: requireCsrf({ env }),
+    };
+    const captureService = createCaptureService({ db });
+    const reviewService = createReviewService({ db });
+    const auditService = createAuditService({ db });
+
+    app.use('/api/v1', createCaptureRouter({
+      ...guards,
+      controller: createCaptureController({ captureService }),
+    }));
+
+    app.use('/api/v1', createReviewRouter({
+      ...guards,
+      controller: createReviewController({ reviewService }),
+    }));
+
+    app.use('/api/v1', createAuditRouter({
+      ...guards,
+      controller: createAuditController({ auditService }),
+    }));
   }
 
   // Never let SPA fallback swallow unknown /api routes (§15.2).

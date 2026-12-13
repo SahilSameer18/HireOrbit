@@ -99,3 +99,22 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
 - Added concise comments immediately above every controller/service/router factory, service function, and controller handler in the current auth and health modules, plus endpoint-purpose and transaction callback comments.
 - Updated `AGENTS.md` to require these function comments in future controller, service, and route files.
 - **Verified:** lint, syntax checks on all five affected JavaScript files, and static security checks passed. Comments only; behavior tests were not rerun. README, phase status, and file layout remain unchanged.
+
+## Subphase 1.3 Completed — Normalization, Matching, Lifecycle (2026-12-13)
+
+- Added pure URL/company/role normalizers with conservative suffix handling, preserved job-ID parameters, missing-input safety, and role technology/seniority distinctions.
+- Added a pure matching policy and bounded owner-scoped candidate/alias reads. Event dedup, opening identity, and application attempts remain separate; ambiguous, conflicting, closed, and 30+ day reapplication evidence goes to review.
+- Added deterministic lifecycle reduction for existing stages, confirmed terminal decisions, late events, targeted rescheduling/cancellation, and task intents. Routine follow-up confirmations do not restart superseded tasks.
+- **Choices:** retain `technologies` in company keys until an owner-confirmed alias establishes equivalence. Preserve explicit employment distinctions in role keys; no structured employment-type column was added.
+- Function comments and readable logical spacing follow `AGENTS.md`. Updated the existing phase plan and folder guide; no extra planning document created.
+
+## Subphase 1.4 Completed — Transactional Capture, Review, Undo (2026-12-13)
+
+- Added authenticated, CSRF-protected manual capture, pending-review pagination/resolution, and undo endpoints. Public capture rejects spoofed integration identity and raw mail fields; source/channel remain separate.
+- Added input fingerprints, durable receipts, provider/manual event dedup, and owner-scoped PostgreSQL advisory transactions. Owner-level locking deliberately serializes different identity paths for this personal-scale app.
+- Approved capture/review changes atomically update applications, timelines, touchpoints, tasks, queued in-app notifications, receipts, and audit snapshots. Automated evidence remains review-only.
+- Added version-aware undo that archives new applications, preserves history/accepted notifications, rejects stale task/application changes and notifications in flight, and restores cancelled tasks as fresh generations. Ignored reviews can be reopened through undo.
+- Replaced the hardcoded failed-login hash with a fresh in-memory Argon2id hash generated once at startup, as requested. It belongs to no account and preserves generic failed-login verification behavior.
+- **Actually verified:** all **53 backend tests passed against the configured PostgreSQL/Neon database, with zero skips**. This includes expanded 1.2 auth, duplicate races, competing review resolutions, owner/alias isolation, injected rollback, date validation, targeted rescheduling, stale/repeated undo, and explicit reopening. Test fixtures were uniquely named and cleaned up; no schema migrations were applied.
+- **Other checks passed:** backend lint, client lint/build, Prisma validation, static security checks, and 6 Gmail spike tests. Reviewed changed/new source files and the Git diff; final diff whitespace checks passed; documentation references use the existing plan and source paths.
+- **Remaining scope:** general application/task/coverage/export/delete APIs are 1.5; UI is 1.6; external capture adapters, reminder policies, and notification dispatch are later phases. Current outbox records are in-app only. No new dependencies or schema changes. Actual GitHub CI execution was not checked.

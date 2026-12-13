@@ -13,9 +13,11 @@ import { normalizeEmail } from './auth.utils.js';
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
-// Precomputed dummy Argon2id hash so non-existent users still incur verify cost.
-const DUMMY_ARGON2_HASH =
-  '$argon2id$v=19$m=65536,t=3,p=4$c29tZXJhbmRvbXNhbHQxMjM$9P2pV5dB7H+X2Q6lF2K5kJ4X7wF8cV2J3yX8mZ4kL1s';
+// Generate this once during startup so unknown accounts still incur verification cost.
+// It belongs to no user, grants no access, and is discarded when the process exits.
+const FAILED_LOGIN_HASH = await argon2.hash(generateOpaqueToken(32), {
+  type: argon2.argon2id,
+});
 
 /** Select account fields safe to return; exclude password hashes and session credentials. */
 export function toPublicUser(user) {
@@ -149,7 +151,7 @@ export function createAuthService({ db }) {
     const user = await db.prisma.user.findUnique({ where: { email: normalizedEmail } });
 
     if (!user) {
-      await argon2.verify(DUMMY_ARGON2_HASH, password).catch(() => false);
+      await argon2.verify(FAILED_LOGIN_HASH, password).catch(() => false);
       throw new UnauthorizedError('Invalid email or password', 'INVALID_CREDENTIALS');
     }
 

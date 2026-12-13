@@ -103,6 +103,9 @@ reliability over cleverness.
 
 ## Documentation
 
+- Do not create separate phase/subphase planning files unless the user explicitly
+  requests a new file. A request to plan work means explain the plan in chat or
+  update the existing phase plan; it does not authorize additional planning files.
 - At the end of every phase or subphase, after implementation and verification,
   perform a documentation review and update before reporting completion. This is
   part of the definition of done; do not leave it for a later task.

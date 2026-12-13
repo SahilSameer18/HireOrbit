@@ -81,11 +81,12 @@ HireOrbit/
 │       │   └── platform-capabilities.json  [Phase 0/4: single source of truth; copy/serve to extension]
 │       ├── middleware/                 [exists: requireSession, csrf, requestId, rateLimit, validate, errorHandler]
 │       ├── utils/                      [exists: errors, asyncHandler, timezone only]
-│       ├── shared/                     [exists: infra — logger, db, crypto; normalizers in 1.3]
+│       ├── shared/                     [exists: logger, db, crypto, normalizers, transaction]
 │       │   ├── logger.js               [exists: Pino logger with secret/mail redaction]
 │       │   ├── db.js                   [exists: Prisma 7 + pg driver adapter]
 │       │   ├── crypto.js               [exists: opaque tokens & SHA-256 hashing]
-│       │   └── normalizers.js          [Phase 1.3: normalizeUrl, normalizeCompany, roleKey]
+│       │   ├── normalizers.js          [exists: pure URL/company/role keys]
+│       │   └── transaction.js          [exists: owner-scoped advisory transaction lock]
 │       ├── security/                   [Phase 1: owner guards, URL/text sanitizers]
 │       ├── observability/
 │       │   ├── health.routes.js        [exists: endpoint registration only]
@@ -94,17 +95,17 @@ HireOrbit/
 │       ├── jobs/                       [Phase 1/3: durable job lease/fence + /internal/jobs/tick]
 │       └── modules/                    [exists — split each into routes/controller/service/validation]
 │           ├── auth/                   [exists: routes, controller, service, validation, auth.cookies, auth.utils]
-│           ├── applications/           [Phase 1/4: records, timeline, single ApplicationSnapshot]
-│           ├── capture/                [Phase 1: turns external/manual data into standard CaptureEnvelope]
-│           ├── matching/               [Phase 1: candidate ranking, CompanyAlias]
-│           ├── lifecycle/              [Phase 1: pure reduceApplication()]
-│           ├── review/                 [Phase 1: CAS transactional review resolution]
-│           ├── audit/                  [Phase 1: AuditLog & version-aware undo]
+│           ├── applications/           [exists: capture write service; CRUD APIs 1.5, snapshot Phase 4]
+│           ├── capture/                [exists: validation/routes/controller/service; manual API + durable ingest]
+│           ├── matching/               [exists: pure policy + owner-scoped candidate/alias service]
+│           ├── lifecycle/              [exists: lifecycle.reducer.js with stage/task intents]
+│           ├── review/                 [exists: validation/routes/controller/service; CAS resolution]
+│           ├── audit/                  [exists: validation/routes/controller/service; compensating undo]
 │           ├── coverage/               [Phase 1/6: capability/health & CoverageGap]
 │           ├── contacts/               [Phase 1/2: Contact & ApplicationContact]
 │           ├── conversations/          [Phase 2: Conversation, ApplicationThread, 4 requests]
 │           ├── recognition/            [Phase 2: manually authored SHADOW/ACTIVE rules]
-│           ├── tasks/                  [Phase 3: Guardian rules & ActionTask]
+│           ├── tasks/                  [exists: transactional task service; task API 1.5, Guardian Phase 3]
 │           ├── notifications/          [Phase 3: NotificationOutbox & delivery receipts]
 │           ├── analytics/              [Phase 7: basic counts & outreach templates]
 │           └── integrations/           [Phase 2–5: external I/O only -> hands raw data to capture/]
@@ -155,4 +156,21 @@ HireOrbit/
 - Auth cookie and email helpers belong to the auth module. Backend tests live in
   `server/test/`; root `tests/fixtures/` holds shared sanitized fixtures.
 - CI provisions disposable PostgreSQL, applies migrations, and requires database
-  tests. Expanded integration checks still need a successful run after this review.
+  tests. All 53 backend tests now pass against the configured PostgreSQL database;
+  actual GitHub CI execution remains unobserved.
+
+## Subphases 1.3–1.4 Implemented Boundaries
+
+- `matching/`: `matching.policy.js` makes pure recommendations;
+  `matching.service.js` reads candidates and confirmed aliases for one owner.
+- `lifecycle/lifecycle.reducer.js`: proposes stages and task changes without I/O.
+- `capture/`, `review/`, `audit/`: each has validation, routes, controller, service.
+  Routes only wire middleware/handlers; `app.js` constructs dependencies.
+- `applications/application.service.js`: persists approved capture effects and
+  audit snapshots using the caller's transaction. General CRUD APIs remain 1.5.
+- `tasks/task.service.js`: reconciles affected tasks and unsent in-app outbox rows
+  within that transaction. Notification dispatch remains Phase 3.
+- `shared/transaction.js`: serializes capture/review/undo per owner. No schema changes.
+- New backend tests: `normalizers.test.js`, `matching.test.js`, `lifecycle.test.js`,
+  `capture.validation.test.js`, and `capture.integration.test.js`. Matching owner
+  isolation is exercised in the shared PostgreSQL capture integration suite.

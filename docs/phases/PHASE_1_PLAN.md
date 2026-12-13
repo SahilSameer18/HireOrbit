@@ -41,7 +41,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ---
 
-## Subphase 1.2 — Invite-Only Auth, Sessions, CSRF & Tenant Isolation *(Implemented — 2026-12-13; expanded database verification pending)*
+## Subphase 1.2 — Invite-Only Auth, Sessions, CSRF & Tenant Isolation *(Completed — 2026-12-13; expanded PostgreSQL tests verified)*
 
 **Scope:** Private invite-only authentication with revocable sessions and strict server-side owner isolation.
 
@@ -67,24 +67,24 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ### Review Follow-up (2026-12-13)
 
-- [x] Readability follow-up: expanded dense routes, nested objects, test setup, and error handling; added intent comments and saved the spacing/comment conventions in `AGENTS.md`. Re-ran 21 backend tests, backend lint, and static checks successfully; database verification remains pending below.
+- [x] Readability follow-up: expanded dense routes, nested objects, test setup, and error handling; added intent comments and saved the spacing/comment conventions in `AGENTS.md`. Re-ran 21 backend tests, backend lint, and static checks successfully; database verification was subsequently completed as recorded below.
 - [x] Routes contain endpoint wiring only; `app.js` constructs dependencies. Health handlers moved into `health.controller.js`; session lookup remains in the auth service.
 - [x] Session and CSRF middleware separated; auth cookies/email helpers placed in the auth module; test layout documented accurately.
 - [x] Fixed parser-error data disclosure, invalid quiet-hour acceptance, and Host-based origin trust. Preference merges now use an owner row lock in a transaction.
 - [x] Added local regression coverage: 21 backend tests pass; 6 Gmail spike tests pass. Backend lint, client lint/build, static checks, and Prisma validation pass.
 - [x] CI configured with disposable PostgreSQL, migrations, required database tests, and Gmail spike tests. Verified missing required DB configuration fails instead of skipping.
-- [ ] Run the expanded PostgreSQL integration suite (concurrent preference edits, expired invite, concurrent invite acceptance) successfully. No local PostgreSQL/Docker is available; live Neon was not modified during this review. CI workflow execution is also pending.
+- [x] Expanded PostgreSQL authentication checks now pass against Neon: concurrent preference edits, expired invites, and concurrent invite acceptance. Verification used uniquely named test accounts with fixture cleanup; actual GitHub CI execution remains unobserved.
 
 ---
 
-## Subphase 1.3 — Normalizers, Matching & Pure Lifecycle Reducer
+## Subphase 1.3 — Normalizers, Matching & Pure Lifecycle Reducer *(Completed — 2026-12-13)*
 
 **Scope:** Deterministic, unit-tested domain logic before wiring database writes.
 
 ### Tasks
 1. **Normalization utilities (`server/src/shared/normalizers.js`):**
    - `normalizeUrl(rawUrl)`: validates `http`/`https` (blocks credentials/dangerous schemes), lowercases host, removes fragments, strips **only** known tracking params (`utm_*`, `trk`, `ref`, `refId`, `source`, `fbclid`, `gclid`, `mc_*`), and **keeps** job-id params (`gh_jid`, `jobId`, `id`, `req`).
-   - `normalizeCompany(name)`: conservative lowercasing, punctuation/whitespace collapse, trailing legal suffix removal (`pvt`, `ltd`, `private limited`, `llp`, `inc`, conditional `technologies`), while retaining original display string.
+   - `normalizeCompany(name)`: conservative lowercasing, punctuation/whitespace collapse, trailing legal suffix removal (`pvt`, `ltd`, `private limited`, `llp`, `inc`; keep `technologies` unless an owner-confirmed alias establishes equivalence), while retaining original display string.
    - `roleKey(title)`: lowercases, strips filler words, builds normalized role tokens.
 2. **Candidate matching (`server/src/modules/matching/`):**
    - Separate 3 questions: same event (`captureId`/`SourceReceipt`), same opening (`externalJobId`+namespace, `jobUrlKey`, `companyKey`+`roleKey`), same attempt (do not auto-collapse re-applications ≥30 days apart or internships vs. full-time).
@@ -95,18 +95,21 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Enforces stage monotonicity for late-arriving older events, rejects auto-regression, and computes required `ActionTask` changes.
 
 ### Deliverable & Exit Check
-- Unit test suite passes for every Appendix B edge case (URL tracking vs. `gh_jid`, `Acme Pvt. Ltd.` vs. `ACME`, 30+ day re-application, late older event, non-destructive stage changes).
+- [x] Normalization, matching, lifecycle, and validation tests pass for Appendix B cases, including job-ID query parameters, legal suffixes, 30-day reapplications, missing roles, owner-confirmed aliases, late events, meaningful role distinctions, and user-confirmed terminal changes.
+- [x] `matching.policy.js` and `lifecycle.reducer.js` keep decisions pure; `matching.service.js` performs bounded owner-scoped reads. PostgreSQL tests verify alias isolation.
+- [x] Inputs remain unchanged; task intents are deterministic. Application writes and durable receipts are implemented separately in 1.4.
+- **Conservative choices:** retain `technologies` in company keys and keep role technology/seniority tokens. The schema has no dedicated employment-type column; role distinctions are retained and contradictory available evidence goes to review.
 
 ---
 
-## Subphase 1.4 — Idempotent Capture, One-Transaction Review & Undo
+## Subphase 1.4 — Idempotent Capture, One-Transaction Review & Undo *(Completed — 2026-12-13)*
 
 **Scope:** Unified capture ingestion and crash-safe transactional state updates.
 
 ### Tasks
 1. **Unified capture contract & ingest (`server/src/modules/capture/`):**
    - Zod-validated `CaptureEnvelope` (`captureId`, `captureSource`, `channel`, `kind`, `occurredAt`, `fields`, `evidence`), separating `captureSource` from `channel`.
-   - `POST /api/v1/capture`: checks `(userId, captureId)` and `SourceReceipt` `(userId, sourceKey, externalEventKey)` idempotently; serializes concurrent captures on owner + strong opening identity (transaction-scoped advisory lock `pg_advisory_xact_lock`) so simultaneous identical captures never create duplicate applications.
+   - `POST /api/v1/capture`: checks `(userId, captureId)` and `SourceReceipt` `(userId, sourceKey, externalEventKey)` idempotently; serializes concurrent domain writes per owner (transaction-scoped advisory lock `pg_advisory_xact_lock`; deliberately broader than opening-level locking at personal-project scale) so simultaneous identical captures never create duplicate applications.
    - Auto-commits only explicit user-confirmed captures without identity conflict (all automated rules start in `SHADOW`/review mode per §8.2 & §16.4); uncertain captures create a `ReviewItem`.
 2. **Atomic one-transaction review (`server/src/modules/review/`):**
    - `GET /api/v1/review` — lists `PENDING` exceptions (urgent first) with evidence and candidate choices.
@@ -115,11 +118,14 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - `POST /api/v1/audit/:id/undo` — claims audit row in one transaction, checks current `Application.version` (`409` if newer edits exist), restores prior allowed fields, logs compensating event, and cancels/regenerates affected open tasks/pending outbox rows.
 
 ### Deliverable & Exit Check
-- Real Neon PostgreSQL concurrency tests pass:
-  - Two simultaneous identical captures produce exactly 1 `Application` and 1 `SourceReceipt`.
-  - Two simultaneous `review/:id/resolve` calls result in one `200` and one `409`.
-  - Simulated crash mid-transaction leaves `ReviewItem` pending with zero partial writes.
-  - Stale undo after a subsequent edit returns `409`.
+- [x] Real PostgreSQL tests: simultaneous duplicate captures produce one application/receipt/task/event/audit; different events for the same strongly identified opening share one application and ordinary follow-up.
+- [x] Two concurrent review decisions yield one `200` and one `409`.
+- [x] Failures injected after attempted writes roll back captures, receipts, applications, tasks, and review claims.
+- [x] Stale application/task edits and notifications in flight block undo; repeat undo does not repeat effects.
+- [x] Interview reschedules replace the specific task generation; undo restores confirmed timing as a fresh generation. Unrelated tasks and already accepted notifications are retained.
+- [x] Owner isolation, urgent review pagination, corrected missing fields, ignore/undo, and explicit reopening pass.
+- [x] Full backend suite: **53/53 passed**, no skips, including expanded 1.2 authentication tests. Backend lint, Prisma validation, static checks, client lint/build, and 6/6 spike tests passed.
+- **Scope:** manual HTTP capture only; no Gmail adapter, browser extension, notification dispatcher, or UI introduced. Owner-level locking favors simple correctness over concurrent writes by one user. No migration/dependency added; undo archives newly created applications rather than deleting provenance.
 
 ---
 

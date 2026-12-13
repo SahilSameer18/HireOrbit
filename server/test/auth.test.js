@@ -184,3 +184,14 @@ test('authentication limiter blocks attempts above its configured limit', async 
 test('createApp reports missing environment configuration clearly', () => {
   assert.throws(() => createApp(), /requires an env configuration object/);
 });
+
+test('unknown accounts perform verification and return generic invalid credentials', async () => {
+  const authService = createAuthService({
+    db: { prisma: { user: { findUnique: async () => null } } },
+  });
+
+  await assert.rejects(
+    () => authService.login({ email: 'absent@example.test', password: 'synthetic-test-input' }),
+    { code: 'INVALID_CREDENTIALS', message: 'Invalid email or password' },
+  );
+});

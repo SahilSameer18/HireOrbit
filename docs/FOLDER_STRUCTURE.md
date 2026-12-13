@@ -3,6 +3,8 @@
 Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
 Naming: **HireOrbit** | Shared package (when needed): `@hireorbit/contracts` | Tagline: *"You apply. HireOrbit tracks. You act when something needs attention."*
 
+**Current state:** Phase 1 is complete. Phase 2 is planned and has not started. Entries marked with a future phase are proposed locations, not existing files or folders; `exists` marks implemented paths.
+
 > **Rule:** Add folders only when their phase begins. Do not pre-create empty Phase 1+ module scaffolds during Phase 0.
 
 ---
@@ -22,7 +24,7 @@ HireOrbit/
 │   ├── FOLDER_STRUCTURE.md             [Day 1: this reference]
 │   ├── plan/
 │   │   └── HIREORBIT_MASTER_PLAN_V4_2.md  [Day 1: single canonical specification]
-│   ├── phases/                        [exists: PHASE_1_PLAN.md and subphase progress]
+│   ├── phases/                        [exists: PHASE_1_PLAN.md, PHASE_2_PLAN.md, and subphase progress]
 │   ├── archive/
 │   │   └── hireorbit-master-plan-v4.md [Day 1: archived v4.0]
 │   ├── PRIVACY.md                      [Phase 1/8]
@@ -54,23 +56,24 @@ HireOrbit/
 │       ├── main.jsx
 │       ├── index.css
 │       ├── api/                        [exists: framework-independent HTTP, CSRF, errors]
+│       ├── assets/fonts/               [exists: local Aspekta variable font and OFL license]
 │       ├── components/                 [exists: shared UI, Modal, Select, AuthBoundary]
 │       │   └── layout/                 [exists: AppLayout.jsx navigation/outlet/global capture]
 │       ├── context/                    [exists: auth & workspace/coverage providers]
 │       ├── hooks/                      [exists: useAuth, useWorkspace, useResource]
 │       ├── routes/                     [exists: route-only AppRoutes + ProtectedRoute]
-│       ├── styles/                     [exists: theme tokens, components, auth, dropdowns]
+│       ├── styles/                     [exists: theme tokens, components, workspace layouts, auth, dropdowns]
 │       ├── pwa/                        [Phase 5: optional SW static cache + share target]
 │       └── features/
 │           ├── auth/                   [exists: AuthPage + decorative AuthArtwork]
 │           ├── shared/                 [exists: enum labels, dates, safe external links]
 │           ├── tasks/                  [exists: generation-checked task action controls]
-│           ├── today/                  [Phase 1: first slice]
-│           ├── applications/           [Phase 1: first slice (table + timeline)]
-│           ├── review/                 [Phase 1: first slice (exceptions + undo)]
-│           ├── capture/                [Phase 1/5: quick-paste & mobile fallback]
-│           ├── coverage/               [Phase 1/6: capability/health & gap recovery]
-│           ├── settings/               [Phase 1–3: invites, pairings, export/delete]
+│           ├── today/                  [exists: single task agenda + pending review preview]
+│           ├── applications/           [exists: table, inspector, full history and mutation dialog]
+│           ├── review/                 [exists: exception queue, captured/proposed comparison and resolution]
+│           ├── capture/                [exists: QuickCapture; extended mobile capture remains Phase 5]
+│           ├── coverage/               [exists: capability/health; adapter recovery remains Phase 6]
+│           ├── settings/               [exists: preferences, export/delete; pairings remain later phases]
 │           └── analytics/              [Phase 7: basic counts by channel/stage]
 │
 ├── server/                             [Day 1]
@@ -99,7 +102,7 @@ HireOrbit/
 │       │   ├── health.routes.js        [exists: endpoint registration only]
 │       │   ├── health.controller.js    [exists: liveness/readiness handlers]
 │       │   └── monitor.routes.js       [Optional Phase 0/3: /internal/monitor/health]
-│       ├── jobs/                       [Phase 1/3: durable job lease/fence + /internal/jobs/tick]
+│       ├── jobs/                       [Phase 2.3: sync lease/fence + protected tick; Phase 3 adds notification drain]
 │       └── modules/                    [exists — split each into routes/controller/service/validation]
 │           ├── auth/                   [exists: auth.* and account.* routes/controllers/services/validation, cookie/email helpers]
 │           ├── applications/           [exists: capture write + record management services, controller/routes/validation]
@@ -129,7 +132,7 @@ HireOrbit/
 │   ├── popup/
 │   └── shared/
 │
-├── scheduler/                          [Phase 3: production Cloudflare Worker cron caller]
+├── scheduler/                          [Phase 2.3 if approved: sync tick caller; Phase 3 extends for notifications]
 │   ├── src/worker.js
 │   └── wrangler.toml
 │
@@ -202,7 +205,7 @@ HireOrbit/
 - Added `records.integration.test.js` and `task.policy.test.js`. Frontend files and
   user-provided UI references remain outside this backend subphase.
 
-## Subphase 1.6 Implemented Frontend Boundaries (In Progress)
+## Subphase 1.6 Implemented Frontend Boundaries (Complete)
 
 - `App.jsx` composes router, authentication, and startup boundary. `AppRoutes.jsx`
   declares routes; `ProtectedRoute.jsx` guards private features. `AppLayout.jsx`
@@ -211,10 +214,14 @@ HireOrbit/
   and workspace providers in `context/`. Feature pages/forms remain with their feature.
 - `components/Select.jsx` shares keyboard/typeahead behavior via Radix Select,
   retains original values for native FormData, and portals menus inside dialogs.
-- `styles/theme.css` owns Pearl + Ink design tokens. Shared component rules,
-  dropdowns, and decorative auth composition have separate stylesheets. Geist is
-  bundled locally from the font package; no external font host is required.
+- `styles/theme.css` owns Architectural / Aspekta design tokens. Shared component
+  rules, feature layouts (`styles/workspace.css`), dropdowns, and decorative auth
+  composition have separate stylesheets. Aspekta and its OFL license live in
+  `assets/fonts/`; no external font host is required.
+- `features/applications/ApplicationInspector.jsx` reads the selected application's
+  tasks and timeline beside the paginated table. Full history and mutation forms
+  remain in the same feature folder.
 - `client/test/` covers HTTP/CSRF/error semantics, date-only timezone handling,
   timestamp precision, and safe external URLs. Prettier supplies consistent spacing.
-- Full Phase 1 completion is pending the remaining browser exit checks recorded
-  in the existing Phase 1 plan.
+- Phase 1 browser exit checks are complete; see the existing Phase 1 plan and
+  development log for verification evidence and later-phase boundaries.

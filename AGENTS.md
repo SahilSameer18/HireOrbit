@@ -86,6 +86,9 @@ reliability over cleverness.
 - Theme colours, fonts, radii, and motion tokens belong in `styles/theme.css`.
   Reuse semantic tokens rather than hardcoding colours across pages. Keep auth
   artwork and dropdown styling in their corresponding stylesheet.
+- Preserve the approved Architectural / Aspekta direction: pearl surfaces, ink
+  controls, and underlined navigation. Aspekta and its OFL license are local in
+  `client/src/assets/fonts/`; extend the existing design for later-phase screens.
 - Keep fonts local, menus keyboard accessible, dialogs focus-contained, and
   reduced-motion preferences respected. Do not introduce animation libraries
   without a concrete approved interaction that needs them.

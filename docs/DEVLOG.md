@@ -3,6 +3,12 @@
 Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
 Target layout: [FOLDER_STRUCTURE.md](FOLDER_STRUCTURE.md)  
 Phase 1 breakdown: [PHASE_1_PLAN.md](phases/PHASE_1_PLAN.md)
+Phase 2 breakdown: [PHASE_2_PLAN.md](phases/PHASE_2_PLAN.md)
+
+**Current status (2026-12-13):** Phase 1 complete and verified. Phase 2 is planned,
+ready to start, and not implemented. The approved UI is Architectural / Aspekta.
+Entries below are chronological; earlier pending checks and theme choices describe
+their checkpoint and are superseded by the Phase 1 completion entry.
 
 ---
 
@@ -130,7 +136,7 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
 - **Other checks passed:** 6 Gmail spike tests, backend/client lint, client production build, Prisma validation, static security checks, and Git diff whitespace checks. Reviewed implementation structure and function comments.
 - Updated this log, the existing Phase 1 plan, folder guide, and README/API contracts. No new plan documents, dependencies, schema migrations, commits, or pushes. UI implementation remains 1.6; notification delivery and external integration work remain later phases. GitHub Actions execution was not observed here.
 
-## Subphase 1.6 — Client Implementation and Pearl + Ink Theme (In Progress, 2026-12-13)
+## Subphase 1.6 — Initial Client and Pearl + Ink Theme (Historical Checkpoint, 2026-12-13)
 
 - Implemented the React client against existing auth, application/contact, capture,
   task, review/undo, settings/export/delete, and coverage APIs. Real session cookies
@@ -156,10 +162,91 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
   tests against configured PostgreSQL (zero skips). Git diff whitespace checks
   passed. CI now also runs client tests and formatting; actual Actions execution
   remains unobserved. No schema changes, commits, or pushes.
-- **Remaining exit checks:** full review resolution and confirmed export download
-  in the browser; browser invite acceptance remains unverified (API acceptance
-  was exercised). A previous in-app browser download wait timed out, so no download
-  success is claimed. Phase 1.6 and Phase 1 remain in progress.
+- **Exit checks outstanding at this checkpoint:** full review resolution, confirmed
+  export download, and browser invite acceptance. These were completed in the final
+  Phase 1 pass documented below; this earlier pass verified API acceptance only
+  and its browser download wait timed out.
 - Updated the existing plan, folder guide, README, and engineering boundaries;
   no separate planning document was created. External adapters and delivery remain
   later phases; this UI does not imply connected sources or notifications.
+
+## Phase 1 Completion — Architectural / Aspekta (2026-12-13)
+
+- Implemented the owner's selected reference: pearl/porcelain surfaces, ink
+  controls, underlined navigation, and locally bundled Aspekta with its OFL
+  license. Removed the unused Geist dependency. Semantic theme tokens remain
+  centralized; no animation dependency or schema migration was added.
+- Today shows each task once in an agenda with a highlighted focus row, exact
+  time/date-only distinction, compact Done/Snooze controls, and a separate light
+  pending-capture preview. The reminder time is distinct from the real deadline.
+- Applications retain URL filters and opaque cursor pagination, with one activity
+  column and a selected-application inspector fetching actual tasks/history.
+  Full history and version-checked mutations remain available.
+- Review now compares captured evidence with the proposed action, uses a light
+  queue and explicit decision choices, and keeps correction/matching controls
+  expandable. Required invalid fields open their containing details; empty
+  application searches receive feedback. Authentication matches the split orbital
+  composition and sets the correct browser title.
+- **Browser exit flow passed using a separate synthetic account:** accepted an
+  invitation, captured an applied application, sent a second weak-identity capture
+  to Review, attached it with the correction section collapsed, and received the
+  undo acknowledgement. Recorded a confirmed interview at 15:30, observed its
+  application timeline and Today task, snoozed to 16:30 with a past-deadline warning
+  while the deadline stayed 15:30, and completed the task. Sign-out/login passed.
+- Observed the actual JSON download in the browser and parsed the saved file:
+  one synthetic-owned application, interview history and completed task were
+  present; owner IDs matched and credential hashes were absent. The test export
+  contains synthetic data only. Temporary test-account setup stays outside Git.
+- Verified the real local Aspekta font and desktop auth. A live 390px iframe
+  verified Today, the application inspector/table, and full history; page-level
+  scroll width matched the viewport. This checks responsive layout, not physical
+  mobile-device behavior.
+- **Final checks passed:** 66 backend tests against PostgreSQL, zero skips;
+  9 client tests; client lint, build, and formatting; 6 Gmail spike tests; static
+  security checks; Prisma validation and migration status (up to date). The first
+  sandboxed DB attempt could not connect; the network-enabled rerun passed.
+- Updated README, this log, folder documentation, and the existing phase plans.
+  Phase 1 and 1.6 exit gates are complete. GitHub Actions execution remains
+  unobserved; Gmail synchronization, external capture adapters, remote scheduling,
+  and notification delivery remain later phases. No commit or push was performed.
+
+## Documentation Alignment After Phase 1 (2026-12-13)
+
+- Aligned the root/client READMEs, master plan, Phase 1/2 plans, folder guide,
+  engineering design guidance, and this log with completed Phase 1 verification
+  and the approved Architectural / Aspekta theme.
+- Removed the stale Phase 2 prerequisite blocker. Phase 2 remains planned and
+  unstarted; no Phase 2 implementation gate was marked complete.
+- Kept the archived v4.0 plan unchanged and retained earlier development-log
+  results as explicitly historical checkpoints. No application code changed in
+  this documentation pass; reviewed local links and Git whitespace checks.
+
+## Phase 1/2 Master-Plan Contract Review (2026-12-13)
+
+- Kept Phase 2 at exactly six subphases (2.1–2.6), all not started. Corrected the
+  existing master/phase plans without creating another planning file or changing
+  application code. Phase 1 completion and its tested manual boundary remain intact.
+- Aligned Gmail routes: CSRF-protected POST connect, GET callback/status,
+  connection-ID POST sync and DELETE disconnect, and authenticated-provider POST
+  webhook under `/api/v1/webhooks/gmail/pubsub`. Added explicit request/conversation
+  reads, versioned request resolution, and scoped rule inspect/disable contracts.
+- Defined classification-to-core mapping and the required internal contract
+  extensions, preserving `evidence: { type }` and manual-only public capture.
+  Distinguished safe cross-source attachment from merging existing records, and
+  offer evidence from user acceptance/terminal decisions.
+- Assigned the minimum durable sync runner, protected scheduled tick and trigger
+  to 2.3; Phase 3 extends the same infrastructure for Guardian/notifications.
+  Pending message retries retain the committed cursor boundary; a gap warning is
+  not proof of processing. Documented fake-consumer tests versus real integration
+  readiness and explicit degraded/unmet gates.
+- Added durable owner/session-bound OAuth attempts, purpose-specific encryption
+  context, nullable application request links, causal keys for same-category
+  requests, task ownership, receipt retention, token-free exports, deletion fencing,
+  consent disclosures and visible provider-revocation failure handling.
+- Added acceptance coverage for unknown senders, distinct same-thread messages,
+  initial snapshot/history overlap, fixture extension/Gmail convergence, per-rule
+  risk failures/disable, browser-closed sync and request/rule UI actions. Physical
+  extension testing stays Phase 4; phone delivery stays Phase 3.
+- Verification for this documentation-only change: six-subphase/status/route
+  consistency assertions, local link checks and Git whitespace review. Runtime
+  tests were not rerun; no Phase 2 implementation or verification is claimed.

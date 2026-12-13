@@ -2,8 +2,10 @@
 
 **Product & engineering master plan | Version 4.2 — Execution & Scope Refinement**  
 **Owner:** Sahil Sameer Siddique  
-**Updated:** 12 December 2026  
-**Status:** Proposed implementation; nothing in this plan is claimed to have been built.  
+**Updated:** 13 December 2026
+
+**Status:** Phase 1 complete and verified; Phase 2 planned and ready to start. Later-phase features remain proposed. Detailed evidence is recorded in the phase plans and development log.
+
 **Audience:** Sahil and a small invite-only circle of friends. No public launch planned.  
 **Budget:** ₹0 additional service expenditure; no automatic paid upgrades.  
 **Primary platform:** Desktop Chrome/Chromium + responsive web app + Telegram phone notifications.
@@ -14,7 +16,7 @@ This document **merges two earlier plans into one canonical specification**: *Hi
 
 **v4.1 revision (historical):** Added capture coverage, conversation intelligence, correction-driven recognition, versioned job descriptions, Telegram exception actions, optional independent monitoring and risk-specific gates.
 
-**v4.2 revision:** Supersedes v4.1. Retains the modular monolith, PostgreSQL durable jobs, optional Gmail, scoped Chrome capture and Telegram. Time-box discovery and optional scope, not correctness. Defer adaptive rule generation, JD versions/diffs and advanced conversation corrections; investigate the watchdog for at most two hours. Keep validated automatic recognition, independent action tasks and exception-only review. External source checks are inherited, not reverified for v4.2; no live integration or code tests have been performed.
+**v4.2 revision:** Supersedes v4.1. Retains the modular monolith, PostgreSQL durable jobs, optional Gmail, scoped Chrome capture and Telegram. Time-box discovery and optional scope, not correctness. Defer adaptive rule generation, JD versions/diffs and advanced conversation corrections; investigate the watchdog for at most two hours. Keep validated automatic recognition, independent action tasks and exception-only review. External source checks remain research references. Phase 1 code and browser verification are recorded in [PHASE_1_PLAN.md](../phases/PHASE_1_PLAN.md); production Gmail sync and notification delivery have not been implemented.
 
 **Product acceptance rule:** Optimize for zero routine logging and zero mandatory daily dashboard visits, while preserving accurate records and surfacing unknowns. A supported-source success rate alone is not proof of complete coverage. A rule that saves clicks but causes unsafe merges, incorrect deadlines or missed recruiter requests is not ready.
 
@@ -246,9 +248,10 @@ Prefer a **same-origin deployment**: Express serves the Vite production build an
 ```text
 hireorbit/
   client/src/
-    api/  components/  context/  hooks/  pages/  routes/
+    api/  assets/fonts/  components/  context/  hooks/  routes/  styles/
     features/{today,applications,review,integrations,settings}/
     pwa/
+  client/test/                # frontend HTTP/format regression tests
   server/
     prisma/{schema.prisma,migrations/}
     src/
@@ -258,18 +261,22 @@ hireorbit/
         matching/  lifecycle/  tasks/  notifications/  analytics/
         integrations/{gmail,extension,telegram,calendar}/
       jobs/  security/  observability/
+    test/                     # backend unit, HTTP and PostgreSQL integration tests
   extension/
     manifest.json  background/  adapters/  capture/  popup/  shared/
   scheduler/
     src/worker.js  wrangler.toml
   packages/contracts/         # shared schemas, enums, event types if useful
-  tests/{unit,integration,e2e,fixtures,chaos}/
+  tests/{fixtures,e2e}/        # shared fixtures; E2E added when needed
   scripts/{parser-report,smoke,backup,restore}/
-  docs/{PLAN.md,DEVLOG.md,PRIVACY.md,OPERATIONS.md,TESTING.md}
+  docs/{plan/,phases/,DEVLOG.md,FOLDER_STRUCTURE.md}
+  # PRIVACY.md, OPERATIONS.md and TESTING.md remain proposed documentation paths.
   .github/workflows/ci.yml
 ```
 
 Use JavaScript initially if that allows fast reuse; TypeScript for shared contracts or new modules is optional. Avoid migrating unrelated code just to change languages.
+
+This is a phased layout sketch, not an instruction to create empty folders. See `docs/FOLDER_STRUCTURE.md` for existing paths; feature pages stay in `features/`, with no parallel generic `pages/` hierarchy.
 
 # 4. Capture sources and coverage
 
@@ -369,6 +376,7 @@ Gmail is an **independent optional adapter**. Its absence must not prevent exten
 - Separate Google Cloud project/client credentials for local and private deployed environments. Invite only personally known users. Verify eligibility for limited-audience OAuth exemptions [S1, S2]. Testing mode with non-basic scopes generally issues refresh tokens expiring after seven days [S3]. Track connection health and notify before/when reconnect is needed. Do not suggest bypassing verification or ignoring policies.
 - Use the narrowest scope that works, decided by the Phase 0 experiment. `gmail.metadata` and `gmail.readonly` are both restricted [S4]. Google's API reference says the `q` filter cannot be used on `messages.list` with the metadata scope **(confirmed, [S5])**, so a metadata-only design backfills with bounded listing and labels, and it can read headers (including the subject) but not message text. **Decision rule:** run the labelled-email experiment in Phase 0. If metadata-only extracts every event type you actually need (including interview and assessment dates, which often sit in the body), stay with metadata. If it cannot, request `gmail.readonly`, read body text only transiently in memory, and never store it. Either way, the privacy page must say plainly what the permission technically allows. Do not claim filtered queries reduce the OAuth grant itself. No compose, modify, send or delete scopes.
 - Server-side OAuth authorization code flow, single-use state tied to authenticated user and short expiry, PKCE where supported, exact redirect URI, verified account identity. Encrypt refresh tokens (AES-256-GCM with unique random nonce, authenticated context and key version); access tokens held only as necessary. Revoke on disconnect and prevent any in-flight job from using stale credentials after disconnect.
+- Phase 2 stores hashed OAuth state and encrypted PKCE material in a short-lived owner/session-bound attempt record, consumed atomically across workers. AAD distinguishes refresh-token connection context from PKCE attempt context. Exclude token ciphertext/state/verifiers from account exports, logs and general job payloads. Disconnect fences local work even if provider revocation fails; show remote revocation failure separately and remove locally usable credentials.
 
 ## 6.2 Push + reconciliation, not polling every mailbox every five minutes
 
@@ -377,7 +385,7 @@ Gmail is an **independent optional adapter**. Its absence must not prevent exten
 3. Store a durable sync-request row or coalesced wake-up signal **before acknowledging** a push. Return retryable failure if durable write fails. Only process bounded work inline; deferred work remains in DB. Redelivery is expected.
 4. Per mailbox, claim a sync lease with fencing/version protection. Fetch `history.list` pages starting from the last committed history ID. Treat IDs as opaque numeric strings; avoid JS Number precision loss. Inspect new messages and relevant Sent activity; distinguish actual sent message from draft, template creation, bounce and auto-acknowledgment.
 5. Fetch minimal headers for relevant candidate messages, and permitted additional text only when necessary. Known threads and user-approved contacts must be considered even if a sender is not on a portal allowlist. An automated ATS invitation can be important; do not discard all auto-generated messages.
-6. Normalize in memory. Store only allowed extracted fields, message IDs, thread ID and disposition. Durable jobs contain identifiers, not raw email text. Commit the cursor only after all earlier page work has durable disposition or retryable state; if any required message remains unprocessed, preserve the recoverable cursor boundary. Do not overwrite the cursor with every push/watch ID. Duplicate processing must be harmless.
+6. Normalize in memory. Store only allowed extracted fields, message IDs, thread ID and disposition. Durable jobs contain identifiers, not raw email text. In Phase 2, commit the cursor only after every required message through that boundary has completed durable disposition (including safely ignored or review-queued evidence). A pending retry or gap warning alone cannot advance the cursor; preserve the recoverable boundary and replay idempotently. Do not overwrite the cursor with every push/watch ID. Duplicate processing must be harmless.
 7. On expired history (`404`), run bounded full/recovery sync with visible gap warning if older content is outside configured caps. Do not claim complete coverage after a truncated backfill.
 8. Renew watches daily when possible; Gmail requires renewal within seven days [S6]. Use periodic reconciliation because push notifications can be delayed/dropped. A scheduled run checks due sync work; manual `/sync` is a fallback. Reconnection catches up under explicit bounds.
 9. **Fallback if Pub/Sub cannot be enabled at zero cost (verify the billing requirement for your project):** use a bounded scheduled sync every 15 to 30 minutes from the same protected tick, and show freshness honestly on Today. Because the history cursor is durable, a late run simply catches up.
@@ -391,6 +399,8 @@ Gmail IDs: unique `(userId, connectionId, messageId)`; thread ID is a *matching*
 `APPLICATION_CONFIRMED`, `OUTREACH_SENT`, `FOLLOWUP_SENT`, `RECRUITER_REPLY`, `ACKNOWLEDGMENT`, `ASSESSMENT_REQUESTED`, `INTERVIEW_INVITED`, `INTERVIEW_RESCHEDULED`, `INTERVIEW_CANCELLED`, `DOCUMENTS_REQUESTED`, `REJECTED`, `OFFER_RECEIVED`, `BOUNCE`, `OUT_OF_OFFICE`, `UNKNOWN_RELEVANT`.
 
 Cold outreach: detect approved sent patterns/recipients and known threads. Do not classify every outgoing email as a job application. Record outreach separately from a confirmed portal application. A compose link is not evidence of a send. Use the observed sent event or explicit user confirmation; suppress duplicate reminders on detected follow-up sends.
+
+These are parser classifications, not a promise that every label is already a Phase 1 lifecycle enum. Phase 2.5 defines bridge contracts: `RECRUITER_REPLY` maps to `RECRUITER_REPLIED`, `ACKNOWLEDGMENT` to `RECEIPT_RECEIVED`; follow-up/document classifications require tested validated-kind and reducer/request extensions. OOO/bounce are non-terminal channel/contact evidence with no meaningful-response credit, non-job mail gets minimal ignored disposition, and plausible important unknowns become review-only proposals. Keep `evidence: { type }` compatible with the existing capture envelope; add server-established rule/version/date metadata through an explicit internal extension. Public manual capture cannot assert Gmail identity or trusted rule activation.
 
 # 7. Mobile and additional capture
 
@@ -494,6 +504,7 @@ This is the canonical logical schema; migrate only the tables needed by each pha
 | `User` | id, email, passwordHash, timezone, settings, createdAt | unique normalized email; invite-only |
 | `Invite` | tokenHash, allowedEmail, expiresAt, usedAt | unique token hash, single-use |
 | `Session` | userId, tokenHash, expiresAt, revokedAt | unique token hash; expiry index |
+| `OAuthAttempt` (Phase 2) | userId, sessionId, stateHash, encryptedPkceVerifier, keyVersion, redirectUri, connection/generation context when applicable, expiresAt, consumedAt | unique state hash; atomic single use; owner/session binding; expiry cleanup; never export secret material |
 | `Application` | id, userId, company, companyKey, roleTitle, roleKey, jobUrl, jobUrlKey, externalJobId, externalJobNamespace, location, salaryText, stage, appliedAt nullable, version, createdAt, updatedAt, archivedAt | index user/stage, companyKey, URL key, external job namespace/id; not blindly unique by company/role/URL |
 | `Contact` | id, userId, name, company, role, optional email/link, kind | index user/company |
 | `ApplicationContact` | userId, applicationId, contactId | unique relation; both owned by same user |
@@ -504,9 +515,9 @@ This is the canonical logical schema; migrate only the tables needed by each pha
 | `ApplicationSnapshot` (P1) | applicationId, userId, jdText, jdSource (`EXTENSION_SELECTION`, `JSON_LD`, `EXTENSION_DOM`, `MANUAL`), jdCapturedAt, contentHash, sourceEventId nullable, revision | unique applicationId; owner-aware FK; plain text ≤25,000 characters; no list text; explicit replacement with revision check; cascade delete |
 | `Conversation` | id, userId, connectionId, externalThreadId, lastMessageAt, version | unique `(userId, connectionId, externalThreadId)`; no raw message text |
 | `ApplicationThread` | userId, applicationId, conversationId, associationState, evidenceEventId nullable | unique `(userId, applicationId, conversationId)`; indexed lookup by owner/conversation; multiple roles per conversation permitted; owner-aware relationships; never dedup by thread |
-| `ConversationRequest` | id, userId, conversationId, applicationId nullable, requestKind (four v1 types in §10.1a), originEventId, contactId nullable, state, actualDueAt/dueDate nullable, promisedDate nullable, resolutionEventId nullable, version | unique causal request key; unresolved request may have unknown role; index owner/state/due; no raw mail; links to ActionTask when appropriate |
+| `ConversationRequest` | id, userId, conversationId, applicationId nullable, requestKind (four v1 types in §10.1a), requestKey, originEventId, contactId nullable, state, actualDueAt/dueDate nullable, timezone, promisedDate nullable, resolutionEventId nullable, version | unique `(userId,conversationId,originEventId,requestKey)` causal key; stable non-content request identity distinguishes same-category requests; unresolved request may have unknown role; index owner/state/due; no raw mail; owner-aware ActionTask linkage |
 | `ReviewItem` | userId, captureEventId, candidates, proposedChanges, reason, priority, state, version, resolvedAt | unique review per capture/proposal; pending index |
-| `ActionTask` | id, userId, applicationId nullable, type, dueAt or dueDate, timezone, state, generation, originEventId, policyKey, contactId nullable | index `(userId,state,dueAt)`, unique logical task key; dueDate queries supported |
+| `ActionTask` | id, userId, applicationId nullable, conversationRequestId nullable (Phase 2), type, dueAt or dueDate, timezone, state, generation, originEventId, policyKey, contactId nullable | index `(userId,state,dueAt)`, unique logical task key; dueDate queries and owner-aware request links supported |
 | `NotificationOutbox` | id, userId, taskId nullable, generation, type, channel, dedupKey, scheduledAt, state, attempts, nextAttemptAt, leaseUntil, lastErrorCode, providerMessageId | unique dedupKey scoped to user; due/lease index |
 | `NotificationDelivery` | id, userId, outboxId, attempt, attemptedAt, outcome, providerRef | minimal receipt log, no message body |
 | `IntegrationConnection` | id, userId, kind, externalAccountKey, status, lastAttemptAt, lastSuccessAt, lastErrorCode, coverageStart, expiresAt | unique provider account per user, no silent overlap |
@@ -775,6 +786,7 @@ All APIs versioned `/api/v1`. Use Zod validation, consistent errors, bounded pag
 | `GET /applications/:id/snapshot` | Load the single saved JD on explicit request; no version-list endpoint in v1 (P1) |
 | `PUT /applications/:id/snapshot` | Explicit permitted save/replacement, owner and expected revision checks (P1) |
 | `GET /applications/:id/conversations`, `GET /requests` | Owner-scoped associations and open recruiter requests |
+| `POST /requests/:id/resolve` | Explicit selected-request resolution with expected version; atomically reconcile only its task/reminder generation |
 | `GET /coverage` | Owner-scoped capability, health and known gap summary |
 | `POST /applications`, `PATCH /applications/:id` | Explicit manual creation/correction |
 | `POST /applications/:id/archive` | Explicit archive; preserve history |
@@ -789,7 +801,7 @@ All APIs versioned `/api/v1`. Use Zod validation, consistent errors, bounded pag
 | `GET /today`, `GET /tasks` | Due, upcoming, overdue and uncertain actions |
 | `POST /tasks/:id/done`, `/snooze`, `/cancel` | Idempotent user actions |
 | `GET /integrations`, `GET /integrations/gmail/status` | Coverage and health |
-| `GET /integrations/gmail/connect`, `/callback` | OAuth authorization |
+| `POST /integrations/gmail/connect`, `GET /integrations/gmail/callback` | Authenticated + CSRF-protected connect initiation; owner/session-bound single-use OAuth callback |
 | `POST /integrations/gmail/:id/sync` | Request bounded reconciliation |
 | `DELETE /integrations/gmail/:id` | Disconnect and revoke |
 | `POST /webhooks/gmail/pubsub` | Authenticated push; durable ack |
@@ -1077,34 +1089,40 @@ Goal: resolve highest-impact uncertainties; unresolved items receive a documente
 
 ## Phase 1 — Core event and tracking infrastructure (5–7 focused blocks)
 
+**Status: Complete — 2026-12-13.** Verified PostgreSQL concurrency/rollback/isolation and the browser invite, capture, review, task, undo, and JSON-download flow; see `docs/phases/PHASE_1_PLAN.md` and `docs/DEVLOG.md` for evidence.
+
 Dependencies: Phase 0 decisions. Goal: one durable data model shared by all adapters, rather than separate tracker logic for every source.
 
-- [ ] Create repo, lint/build scripts, CI, validated config, error handler and health/readiness endpoints.
-- [ ] Implement invite-only authentication and revocable session, tenant-aware schema, ownership checks and test helper for two users.
-- [ ] Migrate minimum tables: User/Invite/Session, Application, Contact/ApplicationContact, Touchpoint, CaptureEvent/SourceReceipt, ApplicationEvent, ReviewItem, ActionTask, Job, NotificationOutbox, AuditLog.
-- [ ] Implement common capture contract, explicit user-confirmed application creation, normalization, provider identity and request idempotency.
-- [ ] Implement `normalizeUrl`, `normalizeCompany` and role-token utilities with fixtures (Appendix B): strip only known tracking parameters and keep job-id parameters such as `gh_jid` and `jobId`.
-- [ ] Make the state check and every write of a review or capture decision happen in **one transaction**, so a crash can never leave an item claimed but unprocessed.
-- [ ] Add the static checks from section 14.1 to CI (no Gmail send call, no content fields in logs).
-- [ ] Implement strong/weak matching, transactional review/capture commit and version-aware undo; pure lifecycle reducer.
-- [ ] Implement minimum Today, application detail, timeline, tasks and review UI, not polished analytics.
-- [ ] Add user correction, export/delete baseline and integration-independent behavior.
+- [x] Create repo, lint/build scripts, CI, validated config, error handler and health/readiness endpoints.
+- [x] Implement invite-only authentication and revocable session, tenant-aware schema, ownership checks and test helper for two users.
+- [x] Migrate minimum tables: User/Invite/Session, Application, Contact/ApplicationContact, Touchpoint, CaptureEvent/SourceReceipt, ApplicationEvent, ReviewItem, ActionTask, Job, NotificationOutbox, AuditLog.
+- [x] Implement common capture contract, explicit user-confirmed application creation, normalization, provider identity and request idempotency.
+- [x] Implement `normalizeUrl`, `normalizeCompany` and role-token utilities with fixtures (Appendix B): strip only known tracking parameters and keep job-id parameters such as `gh_jid` and `jobId`.
+- [x] Make the state check and every write of a review or capture decision happen in **one transaction**, so a crash can never leave an item claimed but unprocessed.
+- [x] Add the static checks from section 14.1 to CI (no Gmail send call, no content fields in logs).
+- [x] Implement strong/weak matching, transactional review/capture commit and version-aware undo; pure lifecycle reducer.
+- [x] Implement minimum Today, application detail, timeline, tasks and review UI, not polished analytics.
+- [x] Add user correction, export/delete baseline and integration-independent behavior.
 
 Files/modules: `server/modules/{auth,capture,matching,applications,lifecycle,review,tasks}`, migrations, shared schemas, `client/features/{today,applications,review}`. Endpoints: invite/login/me, capture, applications, review resolve, task actions, export/delete.
 
-- [ ] Add minimal owner-scoped source status/gap and four-request contracts; prepare manually authored recognition-rule lifecycle and risk gates; no adaptive feedback schema. Implement source receipt and application attempt identity separately.
-- [ ] Define typed BotAction contracts with expected version/generation for future safe quick actions.
+- [x] Add minimal owner-scoped source status/gap and four-request contracts; prepare manually authored recognition-rule lifecycle and risk gates; no adaptive feedback schema. Implement source receipt and application attempt identity separately.
+- [x] Define typed BotAction contracts with expected version/generation for future safe quick actions.
 
 **Gate:** concurrent captures and transaction rollback pass against real Postgres; a confirmed capture creates a timeline and task; user isolation tests pass. No reliance on Gmail.
 
 ## Phase 2 — Independent Gmail Sync (5–7 focused blocks)
 
+**Status:** Planned, ready to start. Phase 1 prerequisites are complete; all Phase 2 implementation gates remain open. See [PHASE_2_PLAN.md](../phases/PHASE_2_PLAN.md) for the six-subphase breakdown.
+
 Dependencies: Phase 1; Guardian integration completes in Phase 3; approved zero-cost OAuth/push path. Goal: automatically capture relevant sent/inbound recruitment communications, including when Chrome is closed.
 
 - [ ] Configure authorized OAuth test/limited-audience users, minimal read-only scope, encrypted token vault, revocation, expiry and reconnect UI.
 - [ ] Implement initial bounded sync, message-level dedup, sent outreach detection and rule parser based on real fixtures.
+- [ ] Define and test parser-classification → capture/lifecycle/request mapping, backward-compatible rule/date metadata, token-free exports, causal request/task links and receipt retention covering recovery. Manual ingestion remains manual-only.
 - [ ] Migrate Conversation, ApplicationThread (many-to-many) and ConversationRequest; link each message by compatible role/attempt evidence. De-duplicate by message id, never by thread id.
 - [ ] Add authenticated Pub/Sub receiver if budget/policy allow, durable coalesced sync job, watch renewal and periodic reconciliation. If push is unavailable, use approved bounded sync and clearly label freshness.
+- [ ] Deliver the minimum protected sync tick, leases/fencing, heartbeat and approved zero-cost scheduled trigger in 2.3 so reconciliation/watch renewal do not wait for Phase 3. Test duplicate/replayed ticks, missed runs and browser-closed sync; disclose unavailable remote execution without claiming independent readiness.
 - [ ] Implement per-mailbox concurrency fencing, safe paginated cursor commits, bounded backfill, retry/dead-letter state and gap warning.
 - [ ] Add reply, assessment, interview, rejection, bounce and offer handling; distinguish automatic receipts and OOO from meaningful recruiter replies.
 - [ ] Persist extracted events, four typed open request categories, promised dates and urgent exceptions; Phase 3 connects these durable events to phone alerts.
@@ -1115,6 +1133,9 @@ Files: `server/modules/integrations/gmail/`, parser rules, webhook auth, jobs, i
 
 - [ ] Implement requested/processed sync generations; test a push arriving during processing, initial snapshot/history overlap and partial recovery gaps.
 - [ ] Exercise unknown senders, multiple roles in one thread, partial replies and exact/ambiguous dates; apply risk-specific shadow gates before activation.
+- [ ] Expose bounded request/conversation reads, version-checked request resolution, scoped rule inspection/disable, privacy/consent explanations and accurate remote-revocation failure states. Verify initial snapshot/history overlap, same-thread distinct events and fixture extension/Gmail convergence.
+
+The Phase 2 breakdown remains exactly six subphases (2.1–2.6). Use the API methods/paths in §13.1; none of these additions imply Phase 2 has been implemented. Safe cross-source evidence attachment is distinct from merging existing records; offer detection is distinct from user acceptance.
 
 **Gate:** if enabled, independently capture sent outreach, an incoming confirmation and a distinct reply/assessment/interview event in an approved mailbox (controlled real-account test or observed real event; unavailable types remain in review). Match a fixture extension capture and repeat with the real extension in Phase 4. If Gmail is unavailable, disable it, document the gap and use the validated alternative; Gmail disabled/disconnected must leave other features functioning.
 
@@ -1124,9 +1145,9 @@ Dependencies: Phase 1; can develop alongside Gmail or desktop capture after cont
 
 - [ ] Implement typed task rules for cold outreach, portal check-in, recruiter response, assessment, interview, reschedule/cancel and offer deadlines.
 - [ ] Add timezone/quiet hours, preference settings, priority ordering, confirmed versus ambiguous dates, snooze versus actual due date.
-- [ ] Implement durable job claim/lease/retry and notification outbox, semantic dedup keys and task generations.
+- [ ] Reuse the Phase 2 sync runner's job claim/lease/retry and protected tick when available, adding notification outbox dispatch, semantic dedup keys and task-generation checks. If Gmail was disabled and no runner shipped, implement the same minimum runner here rather than introducing a separate scheduler design.
 - [ ] Secure bot pairing, webhook/callback validation, `/today`, `/followups`, `/status`, `/review`, safe exception and task actions with expiry, owner/version checks and replay protection.
-- [ ] Integrate external scheduler tested in Phase 0, protected tick, bounded processing, catch-up, heartbeat and degraded status.
+- [ ] Extend the external trigger/protected tick from Phase 2 for notification work, or integrate the approved scheduler here when not previously shipped; retain bounded processing, catch-up, heartbeat and degraded status.
 - [ ] Implement concise urgent alerts and optional daily briefing. Do not send recruiter messages.
 - [ ] Test closed browser, missed schedules, reschedule race, 429, duplicate deliveries, expired leases and stale alerts.
 

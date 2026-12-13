@@ -4,11 +4,12 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 — Subphases 1.1–1.5 complete; 1.6 is in progress. The React client now includes private authentication, Today, applications/detail, review, Quick Capture, settings, and coverage. Its approved design is Pearl + Ink with locally hosted Geist typography. Full Phase 1 sign-off remains pending the remaining end-to-end exit checks.
+**Status:** Phase 1 complete. The React client includes private authentication, Today, applications/detail, review, Quick Capture, settings, and coverage. The approved Architectural design uses pearl surfaces, ink controls, and locally hosted Aspekta typography. The PostgreSQL suite and the browser invite → capture → review → task → undo → export exit flow passed. Gmail sync and notification delivery remain later phases.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
 - Phase 1 plan (6 subphases): [docs/phases/PHASE_1_PLAN.md](docs/phases/PHASE_1_PLAN.md)
+- Phase 2 plan (ready to start): [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
 - Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
 - Target folder structure: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
 - Phase 0 spikes: [spikes/README.md](spikes/README.md)
@@ -31,7 +32,7 @@ npm run dev
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
 - Current verification: 66 backend tests passed against the configured PostgreSQL
-  database, with no skips. Client lint/build, backend lint, Prisma validation, static
+  database, with no skips, plus 9 client tests. Client lint/build/formatting, Prisma validation, static
   checks, and 6 Gmail spike tests passed. The updated GitHub CI run was not observed.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
 
@@ -76,9 +77,12 @@ read once and its token removed from the visible URL.
   in `hooks/`, providers in `context/`, and page/form implementations in `features/`.
 - Change semantic colours, font, radii, and motion in `src/styles/theme.css`.
   Shared UI, auth artwork, and custom dropdown styles live in separate stylesheets.
-- Geist is bundled through `@fontsource-variable/geist`; it needs no external font
+- Aspekta is bundled in `src/assets/fonts/` with its OFL license; it needs no external font
   request. Radix Select supplies accessible menu behavior; React Router handles
   navigation. No Three.js, Lenis, or GSAP runtime is required for this UI.
+- Today shows each task once beside pending captures. Applications include a
+  selected-row inspector and full history; Review compares captured evidence
+  with the proposed change before showing optional correction controls.
 - Automatic source adapters and notification delivery remain disconnected or
   unavailable. The UI displays actual API capability and health, rather than
   treating configuration flags as working coverage.

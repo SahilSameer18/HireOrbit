@@ -4,6 +4,7 @@ Canonical spec: [HIREORBIT_MASTER_PLAN_V4_2.md](../plan/HIREORBIT_MASTER_PLAN_V4
 Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLOG.md](../DEVLOG.md)
 
 **Goal:** Build one durable, owner-isolated PostgreSQL event, matching, review, and task core—plus the minimal UI slice—that works completely independently of Gmail, Telegram, and the Chrome extension.  
+**Status:** Complete — all six subphases and the Phase 1 exit flow verified on 2026-12-13. External integrations remain later phases.
 **Estimated effort:** 5–7 focused blocks (Checkpoint 1 target: end of Week 2).  
 **Baseline already in place:** Express 5 + Zod env + Pino redaction + Helmet + rate limits + Prisma 7.10.1 (`@prisma/adapter-pg`) connected to Neon PostgreSQL + Vite/React/Tailwind v4 client scaffold.
 
@@ -154,13 +155,13 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 - [x] Metadata correction/archive audits support version-aware undo. Ordinary follow-ups are cancelled when recruiting advances to assessment/interview.
 - [x] Export is a consistent owner-only snapshot excluding credential hashes. Password-confirmed deletion rejects in-flight work and removes jobs/rules/invitations plus cascading user records while preserving other accounts.
 - [x] All **66 backend tests passed against PostgreSQL with zero skips**; 6 spike tests, backend/client lint, client build, Prisma validation, static checks, and diff whitespace checks passed. The 1.5 PostgreSQL suite was also rerun after the final touchpoint-direction correction and passed.
-- **Boundaries:** backend only; the 1.6 UI is not started. Source adapters remain disconnected/disabled, reminder dispatch is Phase 3, and contacts/task actions are audited without general undo support. No dependency or migration added.
+- **Boundaries at the 1.5 checkpoint:** backend only; the UI was delivered subsequently in 1.6 below. Source adapters remain disconnected/disabled, reminder dispatch is Phase 3, and contacts/task actions are audited without general undo support. No dependency or migration added in 1.5.
 
 ---
 
-## Subphase 1.6 — Minimal Phase 1 UI & Exit Gate Verification *(In progress)*
+## Subphase 1.6 — Minimal Phase 1 UI & Exit Gate Verification *(Completed — 2026-12-13)*
 
-**Scope:** React frontend with Tailwind/CSS semantic styling for the first working vertical slice and final Phase 1 sign-off. React Router handles navigation; Radix Select provides accessible custom dropdown behavior. Geist is locally bundled. Approved visual direction: Pearl + Ink, with the light orbital auth composition.
+**Scope:** React frontend with Tailwind/CSS semantic styling for the first working vertical slice and final Phase 1 sign-off. React Router handles navigation; Radix Select provides accessible custom dropdown behavior. Aspekta is locally bundled with its OFL license. Approved visual direction: Architectural / Aspekta, pearl surfaces and ink controls, with the light orbital auth composition.
 
 ### Tasks
 1. **Client core (`client/src/`):**
@@ -180,9 +181,17 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 - [x] Client auth/session/CSRF handling, protected routes, global capture, and shared UI implemented.
 - [x] Today, applications/detail, review, settings/export/delete, and honest coverage views implemented against existing APIs.
 - [x] `AppLayout.jsx` owns shared layout; `AppRoutes.jsx` declares routes only. Shared React hooks are separate from framework-independent HTTP code.
-- [x] Pearl + Ink semantic tokens, locally bundled Geist, light orbital auth artwork, and custom Radix dropdowns implemented. Menus retain original form values and portal inside native dialogs.
-- [x] Client regression tests (8), lint with zero warnings, production build, formatting, static checks, and Gmail spike tests (6) passed during this UI work.
+- [x] Approved Architectural / Aspekta direction implemented: underlined top navigation, a single agenda with dark focus row, a light review preview, application table/inspector, captured/proposed comparison, and split orbital authentication. Tokens remain centralized; Aspekta and its license are local. Radix menus retain original values and portal inside native dialogs.
+- [x] Client regression tests (9), lint with zero warnings, production build, formatting, static checks, and Gmail spike tests (6) passed during this UI work.
 - [x] All 66 backend tests rerun against configured PostgreSQL with required DB checks and zero skips after the theme pass.
-- [x] Browser checks observed login, capture, detail/timeline, date-only interview tasks, snooze warning, Done, metadata undo, contact linking, and touchpoint recording. Current theme pass checked actual Geist rendering, stage-filter submission, dialog menu placement, keyboard selection, desktop auth, and mobile invite layout.
-- [ ] Finish the complete Phase 1 browser exit flow, including review resolution and a verified exported download. Invite acceptance was verified via the API; browser acceptance itself remains unverified.
-- [ ] Final Phase 1 sign-off after all exit gates pass. Do not treat the theme update as completion of this subphase.
+- [x] Earlier browser checks observed login, capture, detail/timeline, date-only interview tasks, snooze warning, Done, metadata undo, contact linking, touchpoint recording, filter submission, dialog menu placement, keyboard selection, and mobile invite layout. The final pass confirmed rendered Aspekta and the 390px Today/application layouts without page-level horizontal overflow.
+- [x] Final browser exit flow passed in an isolated synthetic account: invite acceptance, subsequent sign-out/login, manual capture, weak-identity capture routed to Review, attachment with correction controls collapsed, undo acknowledgement, confirmed interview creation, Today time display, snooze-past-deadline warning with unchanged deadline, and Done removal.
+- [x] Browser JSON download observed and the saved file parsed: owner-only application/history/task records present, with no password/session/invite credential hashes.
+- [x] Phase 1 sign-off: PostgreSQL concurrency, rollback, owner isolation, export/deletion API tests and the integration-independent browser flow passed. GitHub Actions execution was not observed; external source adapters and notification delivery remain outside Phase 1.
+
+### Phase 2 Handoff Boundaries
+
+- Phase 1 completion covers the independent manual core, not Gmail activation or notification delivery. Request enums, rule registry and BotAction schema are foundations; their integration/runtime behavior belongs to later phases.
+- The current capture envelope uses `evidence: { type }` and the public capture route accepts manual/Quick Capture only. Phase 2.5 must explicitly map parser classifications, extend internal validated kinds/metadata where needed, and establish rule trust and provider ownership server-side without weakening that public boundary.
+- Company normalization deliberately keeps `technologies` until an owner-confirmed alias establishes equivalence. Owner-wide transaction locking is the documented personal-scale alternative to finer opening locks; retain the conservative matching and concurrency tests when Gmail is added.
+- Phase 2.3 supplies its minimum independent sync runner; Phase 3 adds Guardian/notification execution to the same infrastructure. The Phase 2 plan remains six subphases, with new schema/consent/retention and adapter checks required before its own sign-off.

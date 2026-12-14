@@ -2,71 +2,80 @@ import { Badge, ResourceState } from '../../components/ui';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { useAuth } from '../../hooks/useAuth';
 import { dateLabel, label } from '../shared/format';
+import { GmailIntegrationPanel } from './GmailIntegrationPanel';
 
 /** Render capability and health independently; configuration alone never implies working capture. */
 export function CoveragePage() {
   const { coverage } = useWorkspace();
   const { user } = useAuth();
+  const gmailHealthy = coverage.data?.sources?.some(
+    (source) => source.source === 'GMAIL' && source.health === 'HEALTHY',
+  );
 
   return (
-    <section className="panel">
-      <div className="panel-header">
-        <h2>Source coverage</h2>
-      </div>
-      <div className="notice mb-6">
-        <div>
-          <strong>Automatic inbox coverage is not available yet.</strong>
-          <p>
-            You can track applications manually. Disconnected sources may contain activity HireOrbit
-            cannot see.
-          </p>
+    <>
+      <section className="panel">
+        <div className="panel-header">
+          <h2>Source coverage</h2>
         </div>
-      </div>
-      <ResourceState resource={coverage}>
-        {coverage.data?.sources.map((source) => (
-          <article key={source.source} className="source-row">
+        {!gmailHealthy && (
+          <div className="notice mb-6">
             <div>
-              <h3>{label(source.source)}</h3>
-              <p className="muted">{source.reason}</p>
-              <small>
-                Last capture:{' '}
-                {source.lastCaptureAt
-                  ? dateLabel(source.lastCaptureAt, user.timezone, true)
-                  : 'No capture recorded'}
-              </small>
-              <br />
-              <small>
-                Last successful sync:{' '}
-                {source.lastSuccessfulSyncAt
-                  ? dateLabel(source.lastSuccessfulSyncAt, user.timezone, true)
-                  : 'Not available'}
-              </small>
-            </div>
-            <Badge value={source.capability} />
-            <Badge value={source.health} />
-          </article>
-        ))}
-        {coverage.data && (
-          <section className="mt-6">
-            <h2>Known gaps</h2>
-            {coverage.data.gaps.length ? (
-              coverage.data.gaps.map((gap) => (
-                <div className="notice notice-warning mt-4" key={gap.id}>
-                  <div>
-                    <strong>{label(gap.sourceKey)}</strong>
-                    <p>{gap.reason}</p>
-                    <small>Since {dateLabel(gap.observedFrom, user.timezone, true)}</small>
-                  </div>
-                </div>
-              ))
-            ) : (
-              <p className="muted mt-3">
-                No explicit gaps recorded. This does not mean disconnected sources are covered.
+              <strong>Automatic inbox coverage is not active yet.</strong>
+              <p>
+                You can track applications manually or connect Gmail read-only below. Disconnected
+                sources may contain activity HireOrbit cannot see.
               </p>
-            )}
-          </section>
+            </div>
+          </div>
         )}
-      </ResourceState>
-    </section>
+        <ResourceState resource={coverage}>
+          {coverage.data?.sources.map((source) => (
+            <article key={source.source} className="source-row">
+              <div>
+                <h3>{label(source.source)}</h3>
+                <p className="muted">{source.reason}</p>
+                <small>
+                  Last capture:{' '}
+                  {source.lastCaptureAt
+                    ? dateLabel(source.lastCaptureAt, user.timezone, true)
+                    : 'No capture recorded'}
+                </small>
+                <br />
+                <small>
+                  Last successful sync:{' '}
+                  {source.lastSuccessfulSyncAt
+                    ? dateLabel(source.lastSuccessfulSyncAt, user.timezone, true)
+                    : 'Not available'}
+                </small>
+              </div>
+              <Badge value={source.capability} />
+              <Badge value={source.health} />
+            </article>
+          ))}
+          {coverage.data && (
+            <section className="mt-6">
+              <h2>Known gaps</h2>
+              {coverage.data.gaps.length ? (
+                coverage.data.gaps.map((gap) => (
+                  <div className="notice notice-warning mt-4" key={gap.id}>
+                    <div>
+                      <strong>{label(gap.sourceKey)}</strong>
+                      <p>{gap.reason}</p>
+                      <small>Since {dateLabel(gap.observedFrom, user.timezone, true)}</small>
+                    </div>
+                  </div>
+                ))
+              ) : (
+                <p className="muted mt-3">
+                  No explicit gaps recorded. This does not mean disconnected sources are covered.
+                </p>
+              )}
+            </section>
+          )}
+        </ResourceState>
+      </section>
+      <GmailIntegrationPanel />
+    </>
   );
 }

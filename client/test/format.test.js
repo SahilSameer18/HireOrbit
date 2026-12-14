@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { dateLabel, localDateTime, safeUrl, taskTimeLabel } from '../src/features/shared/format.js';
+import {
+  dateLabel,
+  EVENT_KINDS,
+  gmailErrorMessage,
+  localDateTime,
+  safeUrl,
+  taskTimeLabel,
+} from '../src/features/shared/format.js';
 
 test('date-only deadlines retain their calendar day across timezone extremes', () => {
   assert.equal(dateLabel('2026-12-14', 'America/Los_Angeles', true), 'Dec 14, 2026');
@@ -31,4 +38,11 @@ test('job links reject scripts and embedded credentials', () => {
   assert.equal(safeUrl('https://user:pass@example.com'), null);
   assert.equal(safeUrl('/relative'), null);
   assert.equal(safeUrl('https://example.com/jobs/42'), 'https://example.com/jobs/42');
+});
+
+test('Phase 2 event kinds and Gmail error translations cover expected states', () => {
+  assert.ok(EVENT_KINDS.includes('FOLLOWUP_SENT'));
+  assert.ok(EVENT_KINDS.includes('DOCUMENTS_REQUESTED'));
+  assert.match(gmailErrorMessage('missing_refresh_token'), /refresh token/i);
+  assert.match(gmailErrorMessage('unexpected_code'), /could not be completed/i);
 });

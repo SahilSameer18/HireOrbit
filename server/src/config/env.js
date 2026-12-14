@@ -37,6 +37,7 @@ const envSchema = z
     GOOGLE_CLIENT_ID: z.string().trim().optional().default(''),
     GOOGLE_CLIENT_SECRET: z.string().trim().optional().default(''),
     GOOGLE_REDIRECT_URI: z.string().trim().optional().default(''),
+    PUBSUB_TOPIC_NAME: z.string().trim().optional().default(''),
     PUBSUB_EXPECTED_AUDIENCE: z.string().trim().optional().default(''),
     PUBSUB_EXPECTED_SERVICE_ACCOUNT: z.string().trim().optional().default(''),
 
@@ -85,6 +86,14 @@ const envSchema = z
           message: 'GOOGLE_REDIRECT_URI must be a valid URL',
         });
       }
+    }
+
+    if (cfg.PUBSUB_TOPIC_NAME && !/^projects\/[^/\s]+\/topics\/[^/\s]+$/.test(cfg.PUBSUB_TOPIC_NAME)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['PUBSUB_TOPIC_NAME'],
+        message: 'PUBSUB_TOPIC_NAME must match projects/<project>/topics/<topic>',
+      });
     }
 
     // Fail fast if an optional module is explicitly enabled without its required secrets.

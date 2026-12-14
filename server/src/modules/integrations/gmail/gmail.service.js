@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import { generateOpaqueToken, hashToken } from '../../../shared/crypto.js';
 import { computeOAuthAttemptExpiry } from '../../../shared/retention.js';
 import { withOwnerTransaction } from '../../../shared/transaction.js';
+import { enqueueCoalescedSyncJob } from './gmail.queue.js';
 import {
   assertOwned,
   ConflictError,
@@ -575,38 +576,6 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
     disconnect,
     revokeEncryptedTokenForDeletion,
   };
-}
-
-/** Upsert one coalesced GMAIL_SYNC job without disrupting a currently leased job in flight. */
-async function enqueueCoalescedSyncJob(tx, { userId, connectionId, syncGeneration, now }) {
-  const dedupKey = `gmail-sync:${connectionId}`;
-  const existing = await tx.job.findUnique({ where: { dedupKey } });
-
-  if (existing?.state === 'LEASED' && existing.leaseUntil && existing.leaseUntil > now) {
-    return existing;
-  }
-
-  return tx.job.upsert({
-    where: { dedupKey },
-    create: {
-      type: 'GMAIL_SYNC',
-      userId,
-      connectionId,
-      dedupKey,
-      state: 'PENDING',
-      payloadIds: { syncGeneration },
-      runAfter: now,
-    },
-    update: {
-      userId,
-      connectionId,
-      state: 'PENDING',
-      attempts: 0,
-      lastErrorCode: null,
-      payloadIds: { syncGeneration },
-      runAfter: now,
-    },
-  });
 }
 
 /** Decrypt and call Google's revoke endpoint safely without throwing unhandled errors or logging tokens. */

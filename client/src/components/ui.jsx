@@ -71,11 +71,15 @@ export function Options({ values }) {
 export function Badge({ value }) {
   let tone = 'neutral';
 
-  if (['REJECTED', 'OVERDUE'].includes(value)) {
+  if (['REJECTED', 'OVERDUE', 'REVOKED', 'FAILED', 'DISABLED', 'EXPIRED'].includes(value)) {
     tone = 'danger';
-  } else if (['OFFER', 'ACCEPTED', 'JOINED', 'HEALTHY', 'ASSISTED', 'DONE'].includes(value)) {
+  } else if (
+    ['OFFER', 'ACCEPTED', 'JOINED', 'HEALTHY', 'ASSISTED', 'DONE', 'CONNECTED', 'ACTIVE'].includes(
+      value,
+    )
+  ) {
     tone = 'success';
-  } else if (['INTERVIEW', 'SCREENING', 'APPLIED'].includes(value)) {
+  } else if (['INTERVIEW', 'SCREENING', 'APPLIED', 'SYNCING', 'SHADOW', 'OPEN'].includes(value)) {
     tone = 'accent';
   }
 

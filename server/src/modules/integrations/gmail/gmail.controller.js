@@ -1,7 +1,7 @@
 import { asyncHandler } from '../../../utils/asyncHandler.js';
 
-/** Build HTTP handlers for Gmail OAuth connect, callback redirects, status reads, sync, and disconnect. */
-export function createGmailController({ gmailService, appOrigin }) {
+/** Build HTTP handlers for Gmail OAuth, status reads, sync, disconnect, and Pub/Sub webhooks. */
+export function createGmailController({ gmailService, gmailSyncService = null, appOrigin }) {
   return {
     /** Start an OAuth authorization attempt and return the consent URL plus upfront disclosure. */
     connect: asyncHandler(async (req, res) => {
@@ -59,6 +59,13 @@ export function createGmailController({ gmailService, appOrigin }) {
       });
 
       res.status(200).json(result);
+    }),
+
+    /** Coalesce a verified Cloud Pub/Sub push notification into durable sync state before 204. */
+    pubsubWebhook: asyncHandler(async (req, res) => {
+      await gmailSyncService.receivePubsubPush(req.validatedBody);
+
+      res.status(204).end();
     }),
   };
 }

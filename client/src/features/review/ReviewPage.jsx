@@ -189,6 +189,17 @@ function ReviewDecision({ item, onRefresh }) {
           <h3>Captured event</h3>
           <dl>
             <div>
+              <dt>Source</dt>
+              <dd>{label(proposal.captureSource || 'MANUAL')}</dd>
+            </div>
+            <div>
+              <dt>Evidence</dt>
+              <dd>
+                {label(proposal.evidence?.type || 'USER_CONFIRMED')}
+                {proposal.evidence?.ruleKey ? ` (${proposal.evidence.ruleKey})` : ''}
+              </dd>
+            </div>
+            <div>
               <dt>Company</dt>
               <dd>{proposal.fields?.company || 'Not supplied'}</dd>
             </div>
@@ -241,6 +252,15 @@ function ReviewDecision({ item, onRefresh }) {
           </dl>
         </section>
       </div>
+      {(item.reason.includes('MULTI_ROLE_THREAD_AMBIGUOUS') ||
+        item.reason.includes('THREAD_ROLE_MISMATCH')) && (
+        <div className="notice notice-warning mb-4">
+          <span>
+            This thread touches multiple active roles. Choose the matching application below before
+            attaching so events never land on the wrong application.
+          </span>
+        </div>
+      )}
       {decision === 'ATTACH' && target && (
         <div className="notice mb-4">
           <Icon name="check" />

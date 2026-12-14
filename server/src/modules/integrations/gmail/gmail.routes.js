@@ -5,10 +5,11 @@ import {
   connectGmailSchema,
   gmailCallbackQuerySchema,
   gmailConnectionParamsSchema,
+  gmailPubsubPushSchema,
 } from './gmail.validation.js';
 
-/** Register owner-scoped Gmail OAuth, status, sync trigger, and disconnect routes. */
-export function createGmailRouter({ controller, sessionGuard, csrfGuard, authLimiter }) {
+/** Register owner-scoped Gmail OAuth/sync/disconnect routes and Google-authenticated Pub/Sub webhook. */
+export function createGmailRouter({ controller, sessionGuard, csrfGuard, pubsubGuard = null, authLimiter }) {
   const router = Router();
 
   // Start PKCE + state OAuth flow for connecting or reconnecting an owned Gmail mailbox.
@@ -50,6 +51,16 @@ export function createGmailRouter({ controller, sessionGuard, csrfGuard, authLim
     validateParams(gmailConnectionParamsSchema),
     controller.disconnect,
   );
+
+  // Cloud Pub/Sub push uses Google OIDC bearer verification instead of user session cookies or CSRF.
+  if (pubsubGuard && controller.pubsubWebhook) {
+    router.post(
+      '/webhooks/gmail/pubsub',
+      pubsubGuard,
+      validateBody(gmailPubsubPushSchema),
+      controller.pubsubWebhook,
+    );
+  }
 
   return router;
 }

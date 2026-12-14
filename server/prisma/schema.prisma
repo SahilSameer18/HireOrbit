@@ -666,6 +666,7 @@ model GmailConnection {
   syncGeneration        Int       @default(1)
   requestedGeneration   Int       @default(0)
   processedGeneration   Int       @default(0)
+  syncCursorMeta        Json      @default("{}")
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -778,4 +779,24 @@ model AutomationPreference {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([userId, ruleKey])
+}
+
+model SchedulerHeartbeat {
+  key             String    @id
+  lastTickAt      DateTime?
+  lastSuccessAt   DateTime?
+  lastErrorCode   String?
+  jobsClaimed     Int       @default(0)
+  jobsSucceeded   Int       @default(0)
+  jobsFailed      Int       @default(0)
+  oldestDueAgeSec Int?
+  updatedAt       DateTime  @updatedAt
+}
+
+model SchedulerNonce {
+  nonce     String   @id
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([expiresAt])
 }

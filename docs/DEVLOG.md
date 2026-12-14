@@ -5,10 +5,12 @@ Target layout: [FOLDER_STRUCTURE.md](FOLDER_STRUCTURE.md)
 Phase 1 breakdown: [PHASE_1_PLAN.md](phases/PHASE_1_PLAN.md)
 Phase 2 breakdown: [PHASE_2_PLAN.md](phases/PHASE_2_PLAN.md)
 
-**Current status (2026-12-13):** Phase 1 complete and verified. Phase 2 is planned,
-ready to start, and not implemented. The approved UI is Architectural / Aspekta.
-Entries below are chronological; earlier pending checks and theme choices describe
-their checkpoint and are superseded by the Phase 1 completion entry.
+**Current status (2026-12-14):** Phase 1 complete and verified; Phase 2 (Subphases 2.1–2.6)
+implemented and verified locally against Neon PostgreSQL, Vite/client checks, and
+mocked Google HTTP/OIDC endpoints (live external Google OAuth/Pub/Sub & deployed
+remote cron trigger remain pending external verification). The approved UI is
+Architectural / Aspekta. Entries below are chronological; earlier pending checks
+describe their checkpoint and are superseded by later entries.
 
 ---
 
@@ -266,3 +268,39 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
   - Kept Gmail endpoints unmounted when `GMAIL_ENABLED=false` while extending `coverage.service.js` to report real owner `IntegrationConnection` health and expiry warnings when connected.
 - **Verified:** all **71/71 backend tests passed against Neon PostgreSQL with zero skips** (including `crypto.test.js`, `phase2-schema.integration.test.js`, and `gmail-oauth.integration.test.js` with mocked Google OAuth HTTP); **9/9 client tests**, warning-free client lint, Prettier check, Vite build, **6/6 Gmail spike tests**, Prisma validate/migrate status (`2 migrations`, up to date), and `node scripts/static-checks.mjs` passed.
 - **Remaining limitations:** Gmail OAuth integration tests mocked Google's token/profile/revoke HTTP endpoints via injectable `fetchImpl` rather than executing live Google OAuth consent; Gmail sync execution (`2.3`), deterministic mail parser (`2.4`), conversation/request APIs (`2.5`), holdout evaluation & Gmail Settings UI (`2.6`), and GitHub Actions execution remain pending/unobserved.
+
+## Subphases 2.3 & 2.4 Completed — Fenced Gmail Sync, Protected Tick & Transient Parser (2026-12-14)
+
+- **Sync & scheduler schema (`prisma/schema.prisma`, `config/env.js`, `.env.example`):**
+  - Applied migration `20261214111500_phase2_sync_scheduler_state` adding `SchedulerHeartbeat`, `SchedulerNonce`, and `GmailConnection.syncCursorMeta`. Added optional `PUBSUB_TOPIC_NAME` topic validation in `env.js`.
+- **Reusable durable job runner & protected tick (`server/src/jobs/`, `server.js`):**
+  - Implemented Postgres `FOR UPDATE SKIP LOCKED` job claiming, `fenceToken` lease checks, expired-lease recovery, bounded exponential backoff/dead-letter transitions, and shutdown lease release in `job.service.js`, `scheduler.service.js`, `scheduler.controller.js`, `scheduler.routes.js`, and `server.js`.
+  - Protected `POST /api/v1/internal/jobs/tick` via `tick.auth.js` using HMAC-SHA256 timestamp/nonce signatures and DB-backed nonce replay rejection, persisting `SchedulerHeartbeat` counts cleanly.
+- **Fenced Gmail sync, Pub/Sub & watch renewal (`modules/integrations/gmail/`):**
+  - Extended `gmail.client.js` (`refreshAccessToken`, `listMessages`, `listHistory`, `getMessage`, `watchMailbox`, shared rate-limit backoff) and extracted shared `gmail.queue.js`.
+  - Implemented `pubsub.auth.js` (Google OIDC RS256 JWKS verification, audience/service-account/issuer checks) and `POST /api/v1/webhooks/gmail/pubsub` coalescing `requestedGeneration++` + `Job` durably before `204` without writing push cursors directly.
+  - Built `gmail.sync.js` enforcing opaque-string `historyId` safety, bounded initial snapshot + history overlap, contiguous boundary cursor advances (halting cursor before failed messages), `404` expired-cursor bounded recovery + `CoverageGap` logging, `syncGeneration`/`fenceToken` commit fencing, mid-sync wake-up re-queueing, and watch renewal / 20m fallback scheduling. Tested with `defaultReceiptOnlyConsumer` / injected consumer; parser-to-capture bridge remains 2.5.
+- **Transient MIME extractor & deterministic parser (`gmail.extractor.js`, `modules/recognition/`):**
+  - Implemented `gmail.extractor.js` (text/plain priority over HTML, attachment exclusion, quote/signature stripping in memory), `date-parser.js` (exact instants, calendar dates, strict ambiguity flags on relative hours/weekdays/missing or ambiguous TZ abbreviations), `recognition.rules.js` (all 16 rule types defaulting to `SHADOW`), `recognition.parser.js` (negative-phrasing, OOO/Calendly, DSN bounce, Sent-vs-draft/non-job, unknown-sender/known-thread/contact handling with zero raw text returned), and `recognition.service.js` (DB rule overrides + `AutomationPreference` kill switches).
+- **Verified:** all **78/78 backend tests passed concurrently against Neon PostgreSQL with zero skips** (including `gmail-sync.integration.test.js` & `recognition-parser.test.js`), **9/9 client tests**, warning-free client lint, Prettier check, Vite build, **6/6 spike tests**, Prisma validate/migrate status (`3 migrations`, up to date), and `node scripts/static-checks.mjs`.
+- **Remaining limitations:** External cron/Cloudflare Worker remote trigger has not been deployed/tested against a live hosted URL (`scheduler/` remote trigger stays pending/local fallback); Google OAuth/Gmail API/Pub/Sub verification used mock HTTP/OIDC verifiers in automated tests; capture/conversation integration (`2.5`) and holdout scoring + Settings/Gmail UI (`2.6`) remain next.
+
+## Subphases 2.5 & 2.6 Completed — Capture Bridge, Conversation Requests, Holdout Evaluation & Phase 2 UI (2026-12-14)
+
+- **Lifecycle, capture bridge & review resolution (`lifecycle/`, `applications/`, `capture/`, `review/`):**
+  - Added `FOLLOWUP_SENT` and `DOCUMENTS_REQUESTED` across `lifecycle.reducer.js`, `application.service.js`, `capture.validation.js`, and `client/src/features/shared/format.js`.
+  - Added `ingestInternal` in `capture.service.js` enforcing `ACTIVE` + trusted `EvidenceClass` gates (routing `SHADOW`, `DISABLED`, `UNKNOWN_RELEVANT`, and ambiguous dates to Review) while keeping public `POST /capture` strictly manual-only and recording `ruleVersion` and capture metadata.
+  - Updated `review.service.js` to attach `ApplicationThread` and backfill `applicationId` on originating `ConversationRequest` items when resolved.
+- **Conversations, typed requests, multi-role safety & rule APIs (`modules/conversations/`, `modules/recognition/`):**
+  - Built `conversation.service.js` + `gmail.consumer.js` wiring `gmail.sync.js` end-to-end: `extractTransientMail` → `recognitionService.evaluateMessage` → `ingestParsedGmailMessage`, enforcing multi-role thread ambiguity (`MULTI_ROLE_THREAD_AMBIGUOUS`), selective partial outbound closing (`resolvedKeys`), promised-date follow-up deferral, no-follow-up suppression, and non-advancing `BOUNCE`/`OUT_OF_OFFICE` handling.
+  - Added owner-scoped endpoints `GET /api/v1/requests`, `POST /api/v1/requests/:id/resolve`, `GET /api/v1/applications/:id/conversations`, `GET /api/v1/recognition/rules`, and `POST /api/v1/recognition/rules/:id/disable`.
+- **Holdout fixtures, evaluation script & Phase 2 UI (`tests/fixtures/emails/`, `scripts/parser-report.mjs`, `client/src/features/`):**
+  - Created 25 sanitized holdout email fixtures in `tests/fixtures/emails/gmail-holdout.json` and `scripts/parser-report.mjs` (§16.4 per-rule precision/recall, date accuracy, request-hint checks, `SHADOW` default check, and kill-switch enforcement).
+  - Updated `CoveragePage.jsx` (`GmailIntegrationPanel.jsx` with pre-consent disclosure modal, Gmail status/sync/disconnect/7-day warning/remote-revoke failure guidance, and rule disable controls), `TodayPage.jsx` (independent open email request list + resolve), `ApplicationPage.jsx` (linked threads + requests), and `ReviewPage.jsx` (source/evidence/rule display + multi-role warning).
+- **Verified (2026-12-14):**
+  - **80/80** server unit & integration tests passed against Neon PostgreSQL (`REQUIRE_DB_TESTS=1 npm test`, zero skips), including `phase2-conversations-bridge.integration.test.js` and `GMAIL_ENABLED=false` Phase 1 fallback.
+  - **25/25** sanitized fixtures in `node scripts/parser-report.mjs` (`1.000` precision/recall across all evaluated rules, `100.0%` date-gate accuracy, `100.0%` request-hint accuracy, `0` §16.4 safety issues).
+  - **10/10** client unit tests, warning-free `oxlint --deny-warnings`, Prettier check, and Vite build passed.
+  - **6/6** Gmail spike tests, `node scripts/static-checks.mjs`, `npx prisma validate`, and `npx prisma migrate status` (`3 migrations`, up to date) passed.
+- **Remaining limitations / explicit external boundaries:**
+  - Google OAuth (`oauth2.googleapis.com`), Gmail REST API, and Pub/Sub OIDC token verification were exercised using deterministic HTTP/JWKS mocks in Neon tests; a live Google account round-trip, interactive browser walkthrough against live Google, and deployed external Cloudflare Cron worker execution remain outside this local offline-provider environment (Phase 3 handles remote deployment + notification delivery).

@@ -35,13 +35,27 @@ import { createCoverageRouter } from './modules/coverage/coverage.routes.js';
 import { createTaskService } from './modules/tasks/task-management.service.js';
 import { createTaskController } from './modules/tasks/task.controller.js';
 import { createTaskRouter } from './modules/tasks/task.routes.js';
+import { createConversationService } from './modules/conversations/conversation.service.js';
+import { createConversationController } from './modules/conversations/conversation.controller.js';
+import { createConversationRouter } from './modules/conversations/conversation.routes.js';
+import { createRecognitionService } from './modules/recognition/recognition.service.js';
+import { createRecognitionController } from './modules/recognition/recognition.controller.js';
+import { createRecognitionRouter } from './modules/recognition/recognition.routes.js';
 import { createAccountService } from './modules/auth/account.service.js';
 import { createAccountController } from './modules/auth/account.controller.js';
 import { createAccountRouter } from './modules/auth/account.routes.js';
 import { createGmailOAuthClient } from './modules/integrations/gmail/gmail.client.js';
+import { createGmailCaptureConsumer } from './modules/integrations/gmail/gmail.consumer.js';
 import { createGmailService } from './modules/integrations/gmail/gmail.service.js';
+import { createGmailSyncService } from './modules/integrations/gmail/gmail.sync.js';
+import { createPubsubTokenVerifier, requirePubsubAuth } from './modules/integrations/gmail/pubsub.auth.js';
 import { createGmailController } from './modules/integrations/gmail/gmail.controller.js';
 import { createGmailRouter } from './modules/integrations/gmail/gmail.routes.js';
+import { createJobService } from './jobs/job.service.js';
+import { createSchedulerService } from './jobs/scheduler.service.js';
+import { createSchedulerController } from './jobs/scheduler.controller.js';
+import { createSchedulerRouter } from './jobs/scheduler.routes.js';
+import { requireSchedulerSignature } from './jobs/tick.auth.js';
 import { createHealthController } from './observability/health.controller.js';
 import { createHealthRouter } from './observability/health.routes.js';
 import { createSecretBox } from './shared/crypto.js';
@@ -54,7 +68,15 @@ const __dirname = path.dirname(__filename);
  * Create the configured Express application.
  * Keeps same-origin static SPA serving optional when client/dist exists.
  */
-export function createApp({ env, logger, db = null, gmailClient = null } = {}) {
+export function createApp({
+  env,
+  logger,
+  db = null,
+  gmailClient = null,
+  verifyPubsubToken = null,
+  gmailMessageConsumer = undefined,
+  getSchedulerUserIds = null,
+} = {}) {
   if (!env) {
     throw new Error('createApp requires an env configuration object');
   }
@@ -123,23 +145,57 @@ export function createApp({ env, logger, db = null, gmailClient = null } = {}) {
     const contactService = createContactService({ db });
     const coverageService = createCoverageService({ db, env });
     const taskService = createTaskService({ db, coverageService });
+    const recognitionService = createRecognitionService({ db });
+    const conversationService = createConversationService({ db, captureService });
     const authLimiter = createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 20);
+    const jobService = createJobService({ db });
+    const jobHandlers = {};
+    const preTickHooks = [];
 
     let gmailService = null;
+    let gmailSyncService = null;
 
     if (env.GMAIL_ENABLED) {
       const secretBox = createSecretBox({
         key: env.TOKEN_ENCRYPTION_KEY,
         keyVersion: env.TOKEN_KEY_VERSION,
       });
+      const resolvedGmailClient = gmailClient || createGmailOAuthClient();
+      const messageConsumer = gmailMessageConsumer || createGmailCaptureConsumer({
+        db,
+        recognitionService,
+        conversationService,
+      });
+
       gmailService = createGmailService({
         db,
         env,
-        gmailClient: gmailClient || createGmailOAuthClient(),
+        gmailClient: resolvedGmailClient,
         secretBox,
         logger,
       });
+      gmailSyncService = createGmailSyncService({
+        db,
+        env,
+        gmailClient: resolvedGmailClient,
+        secretBox,
+        messageConsumer,
+        logger,
+      });
+      jobHandlers.GMAIL_SYNC = gmailSyncService.runSyncJob;
+      preTickHooks.push(gmailSyncService.schedulePeriodicWork);
     }
+
+    const schedulerService = createSchedulerService({
+      db,
+      env,
+      jobService,
+      handlers: jobHandlers,
+      preTickHooks,
+      getScopeUserIds: getSchedulerUserIds,
+      logger,
+    });
+    app.locals.releaseSchedulerLeases = schedulerService.releaseActiveLeases;
 
     const accountService = createAccountService({
       db,
@@ -181,6 +237,16 @@ export function createApp({ env, logger, db = null, gmailClient = null } = {}) {
       controller: createTaskController({ taskService }),
     }));
 
+    app.use('/api/v1', createConversationRouter({
+      ...guards,
+      controller: createConversationController({ conversationService }),
+    }));
+
+    app.use('/api/v1', createRecognitionRouter({
+      ...guards,
+      controller: createRecognitionController({ recognitionService }),
+    }));
+
     app.use('/api/v1', createAccountRouter({
       ...guards,
       reauthLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 5),
@@ -191,7 +257,23 @@ export function createApp({ env, logger, db = null, gmailClient = null } = {}) {
       app.use('/api/v1', createGmailRouter({
         ...guards,
         authLimiter,
-        controller: createGmailController({ gmailService, appOrigin: env.APP_ORIGIN }),
+        pubsubGuard: requirePubsubAuth({
+          env,
+          verifyPubsubToken: verifyPubsubToken || createPubsubTokenVerifier(),
+        }),
+        controller: createGmailController({
+          gmailService,
+          gmailSyncService,
+          appOrigin: env.APP_ORIGIN,
+        }),
+      }));
+    }
+
+    if (env.SCHEDULER_ENABLED) {
+      app.use('/api/v1', createSchedulerRouter({
+        tickLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 30),
+        schedulerAuthGuard: requireSchedulerSignature({ db, env }),
+        controller: createSchedulerController({ schedulerService }),
       }));
     }
   }

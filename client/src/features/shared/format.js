@@ -33,9 +33,11 @@ export const EVENT_KINDS = [
   'LISTING_SAVED',
   'APPLICATION_CONFIRMED',
   'OUTREACH_SENT',
+  'FOLLOWUP_SENT',
   'RECEIPT_RECEIVED',
   'RECRUITER_REPLIED',
   'SCREENING_REQUESTED',
+  'DOCUMENTS_REQUESTED',
   'ASSESSMENT_REQUESTED',
   'INTERVIEW_INVITED',
   'INTERVIEW_RESCHEDULED',
@@ -97,6 +99,22 @@ export function taskTimeLabel(task) {
 export function localDateTime(value = new Date()) {
   const date = new Date(value);
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
+}
+
+/** Translate OAuth callback error codes into calm, plain explanations. */
+export function gmailErrorMessage(reason) {
+  const messages = {
+    access_denied: 'Google sign-in was cancelled before granting read-only access.',
+    invalid_state: 'Your sign-in state expired or did not match. Start Gmail connection again.',
+    session_mismatch: 'The active browser session changed during Google sign-in.',
+    missing_refresh_token:
+      'Google did not issue a refresh token. Reconnect and confirm inbox consent.',
+    account_mismatch:
+      'You signed into a different Gmail address than the connection being repaired.',
+    oauth_failed: 'Google sign-in could not be completed. Check your configuration and try again.',
+  };
+
+  return messages[reason] || 'Gmail connection could not be completed. Try again when ready.';
 }
 
 /** Defend external links even when data was previously validated on the server. */

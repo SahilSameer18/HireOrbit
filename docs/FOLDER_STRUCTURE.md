@@ -82,7 +82,7 @@ HireOrbit/
 │   ├── server.js                       [Day 1: HTTP boot + graceful shutdown]
 │   ├── prisma.config.js                [exists: migration CLI configuration]
 │   ├── test/                           [exists: backend unit/HTTP and Postgres integration tests]
-│   ├── prisma/                         [exists: schema.prisma + Phase 1 & 2 migrations]
+│   ├── prisma/                         [exists: schema.prisma + 3 Phase 1 & 2 migrations]
 │   └── src/
 │       ├── app.js                      [Day 1: Express + same-origin client/dist serving]
 │       ├── config/
@@ -103,7 +103,7 @@ HireOrbit/
 │       │   ├── health.routes.js        [exists: endpoint registration only]
 │       │   ├── health.controller.js    [exists: liveness/readiness handlers]
 │       │   └── monitor.routes.js       [Optional Phase 0/3: /internal/monitor/health]
-│       ├── jobs/                       [Phase 2.3: sync lease/fence + protected tick; Phase 3 adds notification drain]
+│       ├── jobs/                       [exists: Postgres SKIP LOCKED lease/fence + /internal/jobs/tick; Phase 3 adds notification drain]
 │       └── modules/                    [exists — split each into routes/controller/service/validation]
 │           ├── auth/                   [exists: auth.* and account.* routes/controllers/services/validation, cookie/email helpers]
 │           ├── applications/           [exists: capture write + record management services, controller/routes/validation]
@@ -115,12 +115,12 @@ HireOrbit/
 │           ├── coverage/               [exists: coverage service/controller/routes; adapter recovery in Phase 6]
 │           ├── contacts/               [exists: contact service/controller/routes/validation and owner-safe links]
 │           ├── conversations/          [Phase 2: Conversation, ApplicationThread, 4 requests]
-│           ├── recognition/            [Phase 2: manually authored SHADOW/ACTIVE rules]
+│           ├── recognition/            [exists: deterministic rules, date parser & SHADOW/kill switches]
 │           ├── tasks/                  [exists: task persistence/management/policy + API files; Guardian Phase 3]
 │           ├── notifications/          [Phase 3: NotificationOutbox & delivery receipts]
 │           ├── analytics/              [Phase 7: basic counts & outreach templates]
 │           └── integrations/           [Phase 2–5: external I/O only -> hands raw data to capture/]
-│               ├── gmail/              [Phase 2: 2.2 OAuth/disconnect/status complete; 2.3–2.4 sync/parser pending]
+│               ├── gmail/              [Phase 2: 2.2–2.4 OAuth, Pub/Sub, sync, watch & extractor complete; 2.5 capture bridge pending]
 │               ├── telegram/           [Phase 3: pairing, BotAction callbacks, commands]
 │               ├── extension/          [Phase 4: pairing codes & scoped tokens]
 │               └── calendar/           [Phase 5: optional .ics export]
@@ -240,3 +240,48 @@ HireOrbit/
   `gmail.validation.js`, `gmail.service.js`, `gmail.controller.js`, and
   `gmail.routes.js`, mounted in `app.js` only when `GMAIL_ENABLED=true`. Sync
   workers, Pub/Sub webhook, parser, conversation APIs, and UI remain 2.3–2.6.
+
+## Subphases 2.3–2.4 Implemented Boundaries
+
+- `jobs/`: reusable `job.service.js` (`FOR UPDATE SKIP LOCKED`, `fenceToken`,
+  backoff/dead-letter, graceful shutdown lease release), `tick.auth.js` (signed
+  timestamp/nonce + `SchedulerNonce` replay rejection), and `scheduler.*` for
+  `POST /api/v1/internal/jobs/tick` (mounted when `SCHEDULER_ENABLED=true`).
+- `modules/integrations/gmail/`: added `gmail.queue.js`, `pubsub.auth.js`
+  (`POST /api/v1/webhooks/gmail/pubsub` OIDC verification), `gmail.sync.js`
+  (fenced incremental/backfill/`404` sync engine + watch renewal), and
+  `gmail.extractor.js` (in-memory MIME & quote/signature stripping).
+- `modules/recognition/`: added `recognition.rules.js`, `date-parser.js`,
+  `recognition.parser.js`, and `recognition.service.js` (versioned deterministic
+  rules defaulting to `SHADOW`, `AutomationPreference` kill switches, exact vs.
+  flagged ambiguous dates, zero persisted raw text). Conversation/capture bridge
+  and UI remain 2.5–2.6.
+
+## Subphases 2.5–2.6 Implemented Boundaries
+
+- `lifecycle/lifecycle.reducer.js`, `applications/application.service.js`,
+  `capture/capture.validation.js`, `capture/capture.service.js`, and
+  `review/review.service.js`: extended capture events for `FOLLOWUP_SENT` and
+  `DOCUMENTS_REQUESTED`, added internal-only `ingestInternal` (preserving strict
+  manual-only public `POST /capture`), added rule-version auditing and `SHADOW`
+  vs. `ACTIVE` routing, and attached `ApplicationThread` + open requests on review resolution.
+- `modules/conversations/`: added `conversation.validation.js`,
+  `conversation.service.js`, `conversation.controller.js`, and
+  `conversation.routes.js` owning `ingestParsedGmailMessage`, multi-role thread
+  safety (`MULTI_ROLE_THREAD_AMBIGUOUS`), selective partial-reply request
+  resolution, promised update dates, opt-out suppression, and `/api/v1/requests`
+  + `/api/v1/applications/:id/conversations`.
+- `modules/recognition/`: added `recognition.validation.js`,
+  `recognition.controller.js`, and `recognition.routes.js` exposing
+  `GET /api/v1/recognition/rules` and `POST /api/v1/recognition/rules/:id/disable`.
+- `modules/integrations/gmail/gmail.consumer.js` + `gmail.sync.js`: connected
+  fenced sync directly into transient extraction -> parser -> conversation capture.
+- `tests/fixtures/emails/gmail-holdout.json` & `scripts/parser-report.mjs`:
+  sanitized holdout evaluation fixtures and §16.4 precision/recall/date-gate runner.
+- `client/src/features/`: added `coverage/GmailIntegrationPanel.jsx` (pre-consent
+  disclosure modal, status/sync/disconnect, rule disable controls) and updated
+  `CoveragePage.jsx`, `TodayPage.jsx`, `ApplicationPage.jsx`, `ReviewPage.jsx`,
+  and `shared/format.js` inside the Architectural / Aspekta design system.
+- `server/test/phase2-conversations-bridge.integration.test.js`: Neon PostgreSQL
+  end-to-end suite covering live capture bridge, partial requests, multi-role threads,
+  cross-source convergence, rule disable, zero raw mail persistence, and `GMAIL_ENABLED=false`.

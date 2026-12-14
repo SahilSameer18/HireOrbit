@@ -24,6 +24,11 @@ function shutdown(signal) {
       process.exit(1);
     }
     try {
+      await app.locals.releaseSchedulerLeases?.();
+    } catch (leaseErr) {
+      logger.warn({ errMessage: leaseErr.message }, 'Error releasing scheduler leases on shutdown');
+    }
+    try {
       await db?.close();
     } catch (dbErr) {
       logger.error({ errMessage: dbErr.message }, 'Error closing database pool');

@@ -1,7 +1,15 @@
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
+import { request } from '../../api/http';
 import { useResource } from '../../hooks/useResource';
-import { Badge, Button, EmptyState, PageHeader, ResourceState } from '../../components/ui';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorNotice,
+  PageHeader,
+  ResourceState,
+} from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { useAuth } from '../../hooks/useAuth';
 import { useWorkspace } from '../../hooks/useWorkspace';
@@ -13,11 +21,35 @@ import { ApplicationDialog } from './ApplicationDialog';
 export function ApplicationPage() {
   const { id } = useParams();
   const { user } = useAuth();
-  const { revision } = useWorkspace();
+  const { revision, changed } = useWorkspace();
   const resource = useResource(`/applications/${encodeURIComponent(id)}`, revision);
+  const conversationsResource = useResource(
+    `/applications/${encodeURIComponent(id)}/conversations`,
+    revision,
+  );
   const application = resource.data?.application;
+  const conversations = conversationsResource.data?.conversations || [];
   const [dialog, setDialog] = useState(null);
+  const [busyRequestId, setBusyRequestId] = useState('');
+  const [requestError, setRequestError] = useState(null);
   const url = safeUrl(application?.jobUrl);
+
+  async function resolveRequest(item) {
+    setBusyRequestId(item.id);
+    setRequestError(null);
+
+    try {
+      await request(`/requests/${encodeURIComponent(item.id)}/resolve`, {
+        method: 'POST',
+        body: { expectedVersion: item.version },
+      });
+      changed('Request resolved.');
+    } catch (error) {
+      setRequestError(error);
+    } finally {
+      setBusyRequestId('');
+    }
+  }
 
   return (
     <>
@@ -174,6 +206,61 @@ export function ApplicationPage() {
               ) : (
                 <p className="muted">
                   Record a conversation or follow-up without changing the application stage.
+                </p>
+              )}
+            </section>
+            <section className="panel mt-6">
+              <div className="panel-header">
+                <h2>Email threads &amp; open requests</h2>
+              </div>
+              <ErrorNotice error={requestError || conversationsResource.error} />
+              {conversations.length ? (
+                <div className="stack-sm">
+                  {conversations.map((conversation) => (
+                    <article key={conversation.conversationId} className="task-row">
+                      <div className="stack-sm">
+                        <div className="actions">
+                          <strong>Thread {conversation.externalThreadId.slice(0, 12)}</strong>
+                          <Badge value={conversation.associationState} />
+                        </div>
+                        <small className="muted">
+                          Last activity:{' '}
+                          {dateLabel(conversation.lastMessageAt, user.timezone, true)}
+                        </small>
+                        {Boolean(conversation.requests?.length) && (
+                          <div className="stack-sm mt-2">
+                            {conversation.requests.map((item) => (
+                              <div key={item.id} className="actions">
+                                <Badge value={item.state} />
+                                <span>{label(item.requestKind)}</span>
+                                {(item.dueDate || item.promisedDate) && (
+                                  <small className="muted">
+                                    {item.dueDate
+                                      ? `Due ${dateLabel(item.dueDate, item.timezone)}`
+                                      : `Promised ${dateLabel(item.promisedDate, item.timezone)}`}
+                                  </small>
+                                )}
+                                {item.state === 'OPEN' && (
+                                  <Button
+                                    busy={busyRequestId === item.id}
+                                    disabled={Boolean(busyRequestId)}
+                                    onClick={() => resolveRequest(item)}
+                                  >
+                                    Resolve
+                                  </Button>
+                                )}
+                              </div>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">
+                  No Gmail conversation threads attached yet. Metadata appears automatically when
+                  confirmed threads match this role.
                 </p>
               )}
             </section>

@@ -4,7 +4,7 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 complete; Phase 2 Subphases 2.1–2.2 complete (schema, AES-256-GCM vault, and `gmail.readonly` OAuth/status/sync-trigger/disconnect backend). Sync execution, Pub/Sub, deterministic parser, Gmail Settings UI, and notification delivery remain pending (Subphases 2.3–2.6 and Phase 3+).
+**Status:** Phase 1 & Phase 2 core implemented — Phase 1 manual workspace and Phase 2 Gmail OAuth, fenced sync, deterministic recognition rules, multi-role conversation bridge, open requests/rules APIs, holdout scoring, and Phase 2 client UI are verified locally against Neon PostgreSQL and mocked Google endpoints (`GMAIL_ENABLED=false` by default). Live external Google OAuth/Pub/Sub round-trips, deployed external cron triggers, notification delivery (`Phase 3`), and browser extension capture (`Phase 4`) remain next.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
@@ -31,9 +31,12 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 71 backend tests passed against the configured PostgreSQL
-  database, with no skips, plus 9 client tests. Client lint/build/formatting, Prisma validation, static
-  checks, and 6 Gmail spike tests passed. The updated GitHub CI run was not observed.
+- Current verification: 80 backend tests passed against the configured PostgreSQL
+  database, with no skips, plus 10 client tests and 25 sanitized parser holdout
+  fixtures (`node scripts/parser-report.mjs`). Client lint/build/formatting, Prisma
+  validation, static checks, and 6 Gmail spike tests passed. External Google
+  OAuth/Pub/Sub live smoke and remote hosted cron execution were mocked/not run
+  against external servers; the updated GitHub CI run was not observed.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
 
 Proxy trust is disabled by default. When deploying behind a reverse proxy, set
@@ -83,13 +86,17 @@ read once and its token removed from the visible URL.
 - Today shows each task once beside pending captures. Applications include a
   selected-row inspector and full history; Review compares captured evidence
   with the proposed change before showing optional correction controls.
-- Automatic source adapters and notification delivery remain disconnected or
-  unavailable. The UI displays actual API capability and health, rather than
-  treating configuration flags as working coverage.
+- Coverage settings expose optional read-only Gmail connection, sync,
+  disconnect, and recognition rule disable controls when `GMAIL_ENABLED=true`,
+  and Today/Application detail surface open email requests. External browser
+  extension capture and notification delivery remain later phases; the UI
+  displays actual API capability and health rather than treating configuration
+  flags as working coverage.
 
-### Repository Static Checks & Invites
+### Repository Static Checks, Holdout Report & Invites
 ```powershell
 node scripts/static-checks.mjs
+node scripts/parser-report.mjs
 node scripts/create-invite.mjs --email friend@example.com --days 7
 ```
 
@@ -207,15 +214,18 @@ cascading records in one transaction before attempting external provider token
 revocation. Export covers the Phase 1 and non-secret Phase 2 schema and excludes
 password hashes, session hashes, encrypted refresh tokens, and OAuth/PKCE attempts.
 
-## Gmail OAuth Foundation (Subphases 2.1–2.2)
+## Gmail OAuth, Sync, Recognition & Conversations (Phase 2)
 
 - Requires `GMAIL_ENABLED=true`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
   `GOOGLE_REDIRECT_URI`, and a 32-byte `TOKEN_ENCRYPTION_KEY`. When
   `GMAIL_ENABLED=false` (default), Gmail integration routes remain disabled and
   Phase 1 tracking operates independently.
-- Endpoints (mounted only when `GMAIL_ENABLED=true`):
+- Optional push/scheduler configuration: `PUBSUB_TOPIC_NAME` (for `watch`),
+  `PUBSUB_EXPECTED_AUDIENCE`, `PUBSUB_EXPECTED_SERVICE_ACCOUNT`,
+  `SCHEDULER_ENABLED=true`, and `SCHEDULER_SECRET`.
+- Endpoints:
   - `POST /api/v1/integrations/gmail/connect` — starts session-bound PKCE +
-    state flow and returns `authUrl` + upfront consent disclosure.
+    state flow and returns `authUrl` + upfront consent disclosure (when enabled).
   - `GET /api/v1/integrations/gmail/callback` — validates session & single-use
     state, exchanges code outside DB locks, encrypts refresh token with
     purpose/owner/connection AAD, and redirects to `/settings/coverage`.
@@ -225,3 +235,19 @@ password hashes, session hashes, encrypted refresh tokens, and OAuth/PKCE attemp
     queues coalesced `GMAIL_SYNC` job, returns `202`.
   - `DELETE /api/v1/integrations/gmail/:id` — wipes local encrypted tokens,
     fences queued/stale work, and reports Google revocation status separately.
+  - `POST /api/v1/webhooks/gmail/pubsub` — validates Google OIDC JWT bearer and
+    coalesces durable sync wake-ups before returning `204`.
+  - `POST /api/v1/internal/jobs/tick` — runs bounded `SKIP LOCKED` job leases,
+    periodic catch-up/watch renewal, and heartbeat logging via signed HMAC
+    timestamp + single-use nonce headers (when `SCHEDULER_ENABLED=true`).
+  - `GET /api/v1/requests`, `POST /api/v1/requests/:id/resolve` — owner-scoped
+    reads and version-checked individual resolution of open email requests (`REPLY_REQUIRED`,
+    `DOCUMENT_REQUIRED`, `ASSESSMENT_REQUIRED`, `INTERVIEW_CONFIRMATION`).
+  - `GET /api/v1/applications/:id/conversations` — linked email thread metadata and
+    open/resolved request context without raw mail bodies.
+  - `GET /api/v1/recognition/rules`, `POST /api/v1/recognition/rules/:id/disable` —
+    inspect effective rule state (`SHADOW`/`ACTIVE`/`DISABLED`) and apply instant
+    owner kill switches so future matches route to Review.
+- Recognition rules (`modules/recognition/`) extract structured events and exact
+  vs. flagged ambiguous dates purely in memory and default new rules to
+  `SHADOW` until validated against held-out samples (`scripts/parser-report.mjs`).

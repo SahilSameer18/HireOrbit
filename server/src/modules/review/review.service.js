@@ -1,7 +1,7 @@
 import { withOwnerTransaction } from '../../shared/transaction.js';
 import { ConflictError, NotFoundError } from '../../utils/errors.js';
 import { applyCapture, prepareIdentity } from '../applications/application.service.js';
-import { captureEnvelopeSchema } from '../capture/capture.validation.js';
+import { internalCaptureEnvelopeSchema } from '../capture/capture.validation.js';
 import { captureResult, setReceiptState } from '../capture/capture.service.js';
 import { TERMINAL_STAGES } from '../lifecycle/lifecycle.reducer.js';
 import { resolveCompanyAlias } from '../matching/matching.service.js';
@@ -102,7 +102,7 @@ export function createReviewService({ db }) {
         return { ...acknowledgement, auditId: audit.id };
       }
 
-      const envelope = captureEnvelopeSchema.parse({
+      const envelope = internalCaptureEnvelopeSchema.parse({
         ...original,
         kind: resolution.kind || original.kind,
         fields: { ...original.fields, ...resolution.fields },
@@ -127,7 +127,7 @@ export function createReviewService({ db }) {
         }
       }
 
-      await applyCapture(tx, {
+      const applied = await applyCapture(tx, {
         userId,
         capture,
         identity,
@@ -138,6 +138,55 @@ export function createReviewService({ db }) {
         reviewed: true,
         now,
       });
+
+      if (capture.connectionId && capture.externalThreadId) {
+        const conversation = await tx.conversation.findUnique({
+          where: {
+            userId_connectionId_externalThreadId: {
+              userId,
+              connectionId: capture.connectionId,
+              externalThreadId: capture.externalThreadId,
+            },
+          },
+        });
+
+        if (conversation) {
+          const eventRow = await tx.applicationEvent.findFirst({
+            where: { userId, captureEventId: capture.id, applicationId: applied.applicationId },
+            select: { id: true },
+          });
+
+          await tx.applicationThread.upsert({
+            where: {
+              applicationId_conversationId: {
+                applicationId: applied.applicationId,
+                conversationId: conversation.id,
+              },
+            },
+            create: {
+              userId,
+              applicationId: applied.applicationId,
+              conversationId: conversation.id,
+              associationState: 'CONFIRMED',
+              evidenceEventId: eventRow?.id || null,
+            },
+            update: {
+              associationState: 'CONFIRMED',
+              evidenceEventId: eventRow?.id || null,
+            },
+          });
+
+          await tx.conversationRequest.updateMany({
+            where: {
+              userId,
+              conversationId: conversation.id,
+              originEventId: capture.id,
+              applicationId: null,
+            },
+            data: { applicationId: applied.applicationId },
+          });
+        }
+      }
 
       await tx.captureEvent.update({
         where: { id: capture.id },

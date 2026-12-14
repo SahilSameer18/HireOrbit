@@ -2,8 +2,8 @@ import { ApplicationStage } from '../../generated/prisma/enums.ts';
 import { DomainError } from '../../utils/errors.js';
 
 export const EVENT_KINDS = [
-  'LISTING_SAVED', 'OUTREACH_SENT', 'APPLICATION_CONFIRMED', 'RECEIPT_RECEIVED',
-  'RECRUITER_REPLIED', 'SCREENING_REQUESTED', 'ASSESSMENT_REQUESTED',
+  'LISTING_SAVED', 'OUTREACH_SENT', 'FOLLOWUP_SENT', 'APPLICATION_CONFIRMED', 'RECEIPT_RECEIVED',
+  'RECRUITER_REPLIED', 'DOCUMENTS_REQUESTED', 'SCREENING_REQUESTED', 'ASSESSMENT_REQUESTED',
   'INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'INTERVIEW_CANCELLED',
   'OFFER_RECEIVED', 'REJECTED', 'USER_ACCEPTED', 'USER_JOINED',
   'USER_WITHDRAWN', 'USER_CLOSED', 'USER_CORRECTED', 'TOUCHPOINT_RECORDED',
@@ -14,6 +14,7 @@ const STAGE_FOR_EVENT = {
   OUTREACH_SENT: 'OUTREACH_SENT',
   APPLICATION_CONFIRMED: 'APPLIED',
   RECRUITER_REPLIED: 'IN_CONTACT',
+  DOCUMENTS_REQUESTED: 'IN_CONTACT',
   SCREENING_REQUESTED: 'SCREENING',
   ASSESSMENT_REQUESTED: 'ASSESSMENT',
   INTERVIEW_INVITED: 'INTERVIEW',
@@ -48,7 +49,7 @@ const TASK_FOR_EVENT = {
 };
 
 /** Build a task proposal using only confirmed timing supplied by the caller. */
-function taskIntent(event, type) {
+function taskIntent(event, type, customTitle = null) {
   const timing = event.timing || {};
   const needsTiming = ['INTERVIEW', 'ASSESSMENT_DEADLINE', 'OFFER_DEADLINE'].includes(type);
   const hasConfirmedDate = timing.confirmed && (timing.dueAt || timing.dueDate);
@@ -56,7 +57,7 @@ function taskIntent(event, type) {
 
   return {
     type: taskType,
-    title: taskType.replaceAll('_', ' ').toLowerCase(),
+    title: customTitle && taskType === type ? customTitle : taskType.replaceAll('_', ' ').toLowerCase(),
     logicalKey: `${type}:${event.id}`,
     dueAt: hasConfirmedDate ? timing.dueAt || null : null,
     dueDate: hasConfirmedDate ? timing.dueDate || null : null,
@@ -140,14 +141,22 @@ export function reduceApplication(previousState, event) {
   }
 
   if ([
-    'RECRUITER_REPLIED', 'SCREENING_REQUESTED', 'ASSESSMENT_REQUESTED',
-    'INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'OFFER_RECEIVED',
+    'RECRUITER_REPLIED', 'DOCUMENTS_REQUESTED', 'SCREENING_REQUESTED',
+    'ASSESSMENT_REQUESTED', 'INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'OFFER_RECEIVED',
   ].includes(event.kind)) {
     taskChanges.cancelTypes.push('COLD_FOLLOWUP', 'PORTAL_CHECKIN');
   }
 
-  if (event.kind === 'RECRUITER_REPLIED' && event.fields.requiresReply) {
+  if (event.kind === 'FOLLOWUP_SENT') {
+    taskChanges.cancelTypes.push('COLD_FOLLOWUP', 'PORTAL_CHECKIN', 'POST_INTERVIEW_FOLLOWUP');
+  }
+
+  if (event.kind === 'RECRUITER_REPLIED' && event.fields.requiresReply && !event.fields.requestManaged) {
     taskChanges.create.push(taskIntent(event, 'REPLY_REQUIRED'));
+  }
+
+  if (event.kind === 'DOCUMENTS_REQUESTED' && !event.fields.requestManaged) {
+    taskChanges.create.push(taskIntent(event, 'REPLY_REQUIRED', 'Submit requested documents'));
   }
 
   if (['INTERVIEW_RESCHEDULED', 'INTERVIEW_CANCELLED'].includes(event.kind)) {

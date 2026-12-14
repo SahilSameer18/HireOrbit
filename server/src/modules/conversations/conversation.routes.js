@@ -3,9 +3,11 @@ import { Router } from 'express';
 import { validateBody, validateParams, validateQuery } from '../../middleware/validate.js';
 import {
   applicationConversationsParamsSchema,
+  applicationConversationsQuerySchema,
   listRequestsQuerySchema,
   requestIdParamsSchema,
   resolveRequestBodySchema,
+  confirmRequestTimingBodySchema,
 } from './conversation.validation.js';
 
 /** Register owner-scoped request and application-conversation routes. */
@@ -30,11 +32,22 @@ export function createConversationRouter({ controller, sessionGuard, csrfGuard }
     controller.resolveRequest,
   );
 
-  // Read Gmail thread associations and requests attached to one owned application.
+  // Confirm a deadline while leaving the interview, assessment, or reply request open.
+  router.patch(
+    '/requests/:id/timing',
+    sessionGuard,
+    csrfGuard,
+    validateParams(requestIdParamsSchema),
+    validateBody(confirmRequestTimingBodySchema),
+    controller.confirmRequestTiming,
+  );
+
+  // Read a bounded page of Gmail associations and their initial requests.
   router.get(
     '/applications/:id/conversations',
     sessionGuard,
     validateParams(applicationConversationsParamsSchema),
+    validateQuery(applicationConversationsQuerySchema),
     controller.listApplicationConversations,
   );
 

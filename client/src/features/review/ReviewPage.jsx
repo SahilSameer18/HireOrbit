@@ -93,7 +93,9 @@ function ReviewDecision({ item, onRefresh }) {
   const [searched, setSearched] = useState(false);
   const [targetId, setTargetId] = useState(item.candidates?.[0]?.applicationId || '');
   const [confirmReopen, setConfirmReopen] = useState(false);
-  const [timingMode, setTimingMode] = useState('keep');
+  const [timingMode, setTimingMode] = useState(
+    proposal.dateCandidate?.ambiguous ? 'exact' : 'keep',
+  );
   const candidates = [
     ...(item.candidates || []),
     ...matches.filter(
@@ -103,7 +105,7 @@ function ReviewDecision({ item, onRefresh }) {
   const target = candidates.find(
     (candidate) => (candidate.applicationId || candidate.id) === targetId,
   );
-  const proposedDate = proposal.timing
+  const proposedDate = proposal.timing?.confirmed
     ? dateLabel(proposal.timing.dueDate || proposal.timing.dueAt, proposal.timing.timezone, true)
     : 'Not confirmed';
 
@@ -196,7 +198,7 @@ function ReviewDecision({ item, onRefresh }) {
               <dt>Evidence</dt>
               <dd>
                 {label(proposal.evidence?.type || 'USER_CONFIRMED')}
-                {proposal.evidence?.ruleKey ? ` (${proposal.evidence.ruleKey})` : ''}
+                {proposal.evidence?.ruleState ? ` · ${label(proposal.evidence.ruleState)}` : ''}
               </dd>
             </div>
             <div>
@@ -252,6 +254,27 @@ function ReviewDecision({ item, onRefresh }) {
           </dl>
         </section>
       </div>
+      {proposal.dateCandidate?.ambiguous && (
+        <p className="notice notice-warning mb-4">
+          The date or timezone needs confirmation. Enter a deadline below, or explicitly keep it
+          unconfirmed.
+        </p>
+      )}
+      {proposal.requestEffects?.noFollowUpRequested && (
+        <p className="notice notice-warning mb-4">
+          Approving this update will stop ordinary follow-ups for this contact. Their opt-out
+          remains respected if the update is undone.
+        </p>
+      )}
+      {Boolean(proposal.requestEffects?.resolvedKeys?.length) && (
+        <p className="muted mb-4">
+          An approved matching reply can resolve:{' '}
+          {proposal.requestEffects.resolvedKeys
+            .map((key) => label(key.split(':').at(-1)))
+            .join(', ')}
+          . Ambiguous or newer requests stay open.
+        </p>
+      )}
       {(item.reason.includes('MULTI_ROLE_THREAD_AMBIGUOUS') ||
         item.reason.includes('THREAD_ROLE_MISMATCH')) && (
         <div className="notice notice-warning mb-4">
@@ -308,6 +331,7 @@ function ReviewDecision({ item, onRefresh }) {
             open={
               !proposal.fields?.company ||
               !proposal.fields?.roleTitle ||
+              proposal.dateCandidate?.ambiguous ||
               (decision === 'ATTACH' && !targetId)
             }
           >

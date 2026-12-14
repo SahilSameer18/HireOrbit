@@ -5,9 +5,13 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 **Goal:** Automatically capture relevant sent outreach and inbound recruitment emails—including while Chrome is closed—through an independent, revocable `gmail.readonly` adapter without persisting raw email bodies or creating any dependency that breaks Phase 1 when Gmail is disabled.  
 **Estimated effort:** 5–7 focused blocks (Checkpoint 2 track after Phase 1 gate sign-off).  
-**Status:** Implemented (Subphases 2.1–2.6 verified against Neon PostgreSQL, mocked Google HTTP/OIDC endpoints, Vite production build, and synthetic sanitized holdout fixtures; live external Google OAuth/Pub/Sub and deployed remote cron trigger remain unverified against external services).
+**Status:** All six subphases are implemented and local integrity corrections are verified (2026-12-14). The 99-test PostgreSQL suite passes with zero skips. Live Google OAuth/PubSub and deployed browser-independent execution remain open release gates because no backend deployment/Cloudflare account is configured.
 
 **Execution boundary:** Exactly six subphases, 2.1–2.6. The contracts and checks below belong within those subphases; they do not introduce additional phases. Subphase 2.3 delivers the minimum independent Gmail sync runner/scheduled trigger. Phase 3 extends that runner for Guardian policies and notification delivery.
+
+**Audit corrections delivered (2026-12-14):** Fixed cursor/page-cap loss and large-record replay starvation; generation-safe job completion, lease expiry/renewal and bounded processing; latest-version rule selection with activation evidence; invalid/multiple/DST date handling and separate recruiter promises; Review/request/task reconciliation and guarded undo; role/time-scoped outbound resolution; untargeted OAuth callback fencing; truthful multi-inbox freshness; bounded paginated conversation/request reads; and test-owned scheduler cleanup. A signed Cloudflare trigger and explicit local tick CLI are implemented. See DEVLOG for actual verification and remaining external boundaries.
+
+**UI follow-up delivered (2026-12-14):** Coverage now occupies one settings content column; Gmail controls come first, recognition controls and other sources disclose in place, rule names are readable, and connection controls wrap on narrow screens. Today and application requests show exact deadline times; unmatched Today tasks point to Review instead of `/applications/null`. Production-build browser checks use the real backend with an isolated synthetic account; an earlier canned-data preview was replaced after incomplete Review data caused a crash. No live Google or user account data is used. This does not close the backend or external gates above.
 
 **Prerequisite baseline already in place:**
 - **Phase 0:** `gmail.readonly` selected provisionally over `gmail.metadata`; 18-portal presence audit recorded in [DEVLOG.md](../DEVLOG.md); private fixtures stay under gitignored `tests/fixtures/private/`.
@@ -102,11 +106,11 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Phase 3 reuses these job leases, fencing, protected tick and trigger for Guardian/Telegram dispatch; do not build a second scheduler. Subphase 2.3 tests sync against a minimal fake message-disposition consumer; real parser/capture processing is connected in 2.5 and verified in 2.6. Test doubles do not count as real Gmail capture readiness.
 
 ### Deliverable & Exit Check *(Verified 2026-12-14; mocked Google/PubSub HTTP, Neon PostgreSQL)*
-- [x] Concurrent push arriving mid-sync leaves `requestedGeneration > processedGeneration` and triggers a follow-up sync instead of dropping events.
+- [x] Concurrent push arriving mid-sync leaves `requestedGeneration > processedGeneration` and triggers a follow-up sync instead of dropping events. *(Regression cases passed against PostgreSQL and deterministic fixtures.)*
 - [x] Simulated partial batch failure halts cursor advancement so the next run replays unprocessed message IDs idempotently via `SourceReceipt`.
 - [x] Simulated `historyId` `404` triggers bounded recovery sync and records a visible `CoverageGap`.
 - [x] Pub/Sub endpoint rejects unauthenticated or wrong-audience/service-account requests and coalesces duplicate push deliveries cleanly.
-- [x] Initial snapshot/history overlap and capped/expired recovery retain every in-bound event or an explicit unresolved coverage interval; a pending retry cannot advance the committed cursor. Expired leases fence stale commits and preserve newer requested generations.
+- [x] Initial snapshot/history overlap and capped/expired recovery retain every in-bound event or an explicit unresolved coverage interval; a pending retry cannot advance the committed cursor. Expired leases fence stale commits and preserve newer requested generations. *(Regression cases passed against PostgreSQL and deterministic fixtures.)*
 - [ ] Protected tick rejects missing, forged and replayed credentials; bounds work; recovers a missed run; and records heartbeat/failures. *(Local tick auth, replay rejection, bounds, recovery, lease release, and heartbeat verified on Neon; an external zero-cost cron/Cloudflare Worker trigger independent of local runs has not yet been deployed/verified, so remote independent-sync remains pending/fallback-only.)*
 
 ---
@@ -134,8 +138,8 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ### Deliverable & Exit Check *(Verified 2026-12-14)*
 - [x] Unit tests verify MIME selection, quoted-history stripping, negative phrasing rejections, OOO vs. interview separation, and Sent-vs-draft/bounce handling.
-- [x] Ambiguous date inputs preserve `precision`/`ambiguity` flags and never invent UTC timestamps.
-- [x] Rule lifecycle enforces `SHADOW` default for newly added rule types and honours instant disable switches.
+- [x] Ambiguous date inputs preserve `precision`/`ambiguity` flags and never invent UTC timestamps. *(Regression cases passed against PostgreSQL and deterministic fixtures.)*
+- [x] Rule lifecycle enforces `SHADOW` default for newly added rule types and honours instant disable switches. *(Regression cases passed against PostgreSQL and deterministic fixtures.)*
 - [x] Static checks and unit assertions confirm zero raw email text leaks into outputs, logs, or persisted payloads.
 - [x] Fixtures cover unknown senders in known threads, approved contacts outside portal domains, important new senders with no known thread, and unrelated outgoing mail; important unknowns remain visible without turning every sent message into outreach.
 
@@ -168,9 +172,9 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ### Deliverable & Exit Check *(Verified 2026-12-14)*
 - [x] Real PostgreSQL integration tests exercise: multi-role thread splitting, two typed requests in one email, partial reply closing one request only, late-arriving event ordering, promised-date follow-up deferral, and stale-write `409` conflicts.
-- [x] Multiple separately actionable requests of the same category keep distinct stable causal keys; replay creates no duplicate, and a partial response cannot close an unsupported sibling request.
+- [x] Multiple separately actionable requests of the same category keep distinct stable causal keys; replay creates no duplicate, and a partial response cannot close an unsupported sibling request. *(Regression cases passed against PostgreSQL and deterministic fixtures.)*
 - [x] `FOLLOWUP_SENT` events suppress duplicate pending follow-up tasks transactionally.
-- [x] `SHADOW` rules strictly produce `ReviewItem` records; `ACTIVE` auto-commit never merges ambiguous records or executes terminal closures without confirmation.
+- [x] `SHADOW` rules strictly produce `ReviewItem` records; `ACTIVE` auto-commit never merges ambiguous records or executes terminal closures without confirmation. *(Regression cases passed against PostgreSQL and deterministic fixtures.)*
 - [x] Bridge contract tests reject unsupported event/evidence payloads, spoofed rule trust and provider identity; preserve manual Phase 1 ingestion; and distinguish receipt/OOO/bounce/follow-up/document effects. Request/conversation/rule routes enforce ownership, versions, bounded reads and CSRF on writes.
 
 ---
@@ -195,7 +199,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Run full regression suite (`scripts/static-checks.mjs`, backend PostgreSQL suite, `parser-report.mjs`, client lint/test/build).
 
 ### Deliverable & Exit Check *(2026-12-14 — Local/Neon/Mocked Verified; External Live Gates Kept Open)*
-- [x] `scripts/parser-report.mjs` runs cleanly and documents measured per-rule accuracy, sample sizes, and which rules (if any) pass promotion from `SHADOW` to `ACTIVE`. *(25 sanitized fixtures evaluated at 100.0% accuracy with default rules remaining in `SHADOW` until live holdout validation.)*
+- [x] `scripts/parser-report.mjs` runs cleanly and documents measured per-rule accuracy, sample sizes, and which rules (if any) pass promotion from `SHADOW` to `ACTIVE`. *(30 sanitized fixtures evaluated, including exact resolved date/time assertions and invalid/DST cases, at 100.0% fixture accuracy with default rules remaining in `SHADOW` until live holdout validation.)*
 - [ ] If Gmail is enabled, controlled real-account + fixture tests prove capture of sent outreach, incoming confirmation, and distinct reply/assessment/interview/rejection events—with unavailable/low-sample types remaining safely in Review. *(Fixture/mocked end-to-end tests passed against Neon; live real Google inbox OAuth round-trip remains pending user interactive smoke test.)*
 - [x] Failure drills (expired OAuth, revoked access, `historyId` `404`, duplicate delivery, mid-sync push, disconnected fallback) all pass against PostgreSQL with zero raw mail persistence.
 - [x] A confirmation and subsequent reply in the same Gmail thread produce distinct durable events. Unknown-sender and partial-reply fixtures preserve plausible important evidence and unrelated open requests.
@@ -203,3 +207,13 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 - [x] Contract/API, receipt-retention, initial-overlap, revoked/deleted-account fencing, risk-gate failure/disable, and token-free export checks pass. *(Server HTTP/Neon integration + client unit/build/lint passed; interactive live-browser click-through of new Phase 2 modals against live Google remains unexecuted here.)*
 - [ ] If Gmail is enabled as independent sync, verify scheduled capture/catch-up with Chrome closed. This does not establish phone notification readiness; Telegram delivery and its remote-alert gate remain Phase 3. *(Signed `/api/v1/internal/jobs/tick` verified against Neon in integration tests; remote hosted Cloudflare Cron deployment remains unverified externally.)*
 - [x] If Google Testing-mode limits or zero-cost Pub/Sub restrictions apply, document the exact limitation and verified fallback honestly in `DEVLOG.md` and `CoverageGap`; do not mark unmet gates complete.
+
+
+### Final local verification — 2026-12-14
+
+- 99/99 backend tests passed against PostgreSQL with REQUIRE_DB_TESTS=1 and zero skips; 11/11 client tests, lint, formatting and production build passed.
+- Parser report: 30/30 synthetic sanitized fixtures; six Gmail spike tests passed. Static security checks, Prisma validate/migrate status (three migrations, current), and diff checks passed.
+- Rendered Today, Applications, Review, Settings, Coverage, three application detail pages, sign-in and the deadline dialog with actual synthetic-account API responses. Browser click-through automation became unavailable after its runtime reset; this is not a completed final visual/device audit.
+- Added PATCH /api/v1/requests/:id/timing with owner/version/CSRF checks; confirmation updates the existing task and leaves the request open. Today and application detail expose this flow and pagination.
+- Remote trigger code/config is ready at scheduler/worker.mjs, scheduler/trigger.mjs and scheduler/wrangler.jsonc. Local fallback: node --env-file=server/.env scripts/run-sync-tick.mjs --local against a running backend with SCHEDULER_ENABLED=true. No idle keep-alive trigger is used.
+- Keep the two external gates unchecked: real Google mailbox/OAuth/PubSub smoke, and hosted capture/catch-up with Chrome closed. No account/deployment is available; do not claim independent production readiness. All default rules remain SHADOW.

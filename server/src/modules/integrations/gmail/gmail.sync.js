@@ -77,7 +77,8 @@ function decodePubsubPushPayload(body) {
     throw new ValidationError('Pub/Sub message.data must decode to valid JSON');
   }
 
-  const emailAddress = typeof parsed?.emailAddress === 'string' ? parsed.emailAddress.trim().toLowerCase() : '';
+  const emailAddress =
+    typeof parsed?.emailAddress === 'string' ? parsed.emailAddress.trim().toLowerCase() : '';
 
   if (!emailAddress || !emailAddress.includes('@')) {
     throw new ValidationError('Pub/Sub payload requires a valid emailAddress');
@@ -149,13 +150,10 @@ export function createGmailSyncService({
   }
 
   /** Record a durable CoverageGap once for an owner connection window when gaps or caps occur. */
-  async function recordGapIfFenced(tx, {
-    userId,
-    connectionId,
-    observedFrom,
-    observedUntil,
-    reason,
-  }) {
+  async function recordGapIfFenced(
+    tx,
+    { userId, connectionId, observedFrom, observedUntil, reason },
+  ) {
     const existing = await tx.coverageGap.findFirst({
       where: {
         userId,
@@ -212,7 +210,12 @@ export function createGmailSyncService({
 
     if (job?.id) {
       const leasedJob = await tx.job.findFirst({
-        where: { id: job.id, state: 'LEASED', fenceToken: job.fenceToken },
+        where: {
+          id: job.id,
+          state: 'LEASED',
+          fenceToken: job.fenceToken,
+          leaseUntil: { gt: new Date() },
+        },
         select: { id: true },
       });
 
@@ -233,6 +236,7 @@ export function createGmailSyncService({
     accessToken,
     messageId,
     now,
+    signal,
   }) {
     const sourceKey = `GMAIL:${connectionId}`;
     const existingReceipt = await db.prisma.sourceReceipt.findUnique({
@@ -250,7 +254,7 @@ export function createGmailSyncService({
       return { skipped: true, disposition: existingReceipt.disposition };
     }
 
-    const rawMessage = await gmailClient.getMessage({ accessToken, messageId });
+    const rawMessage = await gmailClient.getMessage({ accessToken, messageId, signal });
     const outcome = await messageConsumer({
       userId,
       connectionId,
@@ -321,6 +325,7 @@ export function createGmailSyncService({
     accessToken,
     sinceDate,
     now,
+    signal,
   }) {
     const maxMessages = env.MAX_SYNC_MESSAGES_PER_RUN;
     const seen = new Set();
@@ -336,6 +341,7 @@ export function createGmailSyncService({
         q: query,
         maxResults: Math.min(100, remaining),
         pageToken,
+        signal,
       });
 
       for (const item of page.messages) {
@@ -370,6 +376,7 @@ export function createGmailSyncService({
         accessToken,
         messageId,
         now,
+        signal,
       });
     }
 
@@ -377,23 +384,32 @@ export function createGmailSyncService({
   }
 
   /** Execute one fenced Gmail sync job: bounded initial backfill, incremental history, or 404 recovery. */
-  async function runSyncJob(job, { now = new Date() } = {}) {
+  async function runSyncJob(job, { now = new Date(), deadlineAt = Date.now() + 40_000 } = {}) {
+    const signal = AbortSignal.timeout(Math.max(1, Math.min(40_000, deadlineAt - Date.now())));
     const connection = await db.prisma.integrationConnection.findFirst({
       where: { id: job.connectionId, userId: job.userId, kind: 'GMAIL' },
       include: { gmailConnection: true },
     });
 
-    if (!connection || connection.status !== 'CONNECTED' || !connection.gmailConnection?.encryptedRefreshToken) {
+    if (
+      !connection ||
+      connection.status !== 'CONNECTED' ||
+      !connection.gmailConnection?.encryptedRefreshToken
+    ) {
       return { skipped: true, reason: 'CONNECTION_NOT_ACTIVE' };
     }
 
     const gmail = connection.gmailConnection;
+
+    if (job.payloadIds?.syncGeneration && job.payloadIds.syncGeneration !== gmail.syncGeneration) {
+      return { fenced: true };
+    }
+
     const snapSyncGeneration = gmail.syncGeneration;
     const snapRequestedGeneration = gmail.requestedGeneration;
     const snapHistoryId = gmail.historyId;
-    const cursorMeta = gmail.syncCursorMeta && typeof gmail.syncCursorMeta === 'object'
-      ? gmail.syncCursorMeta
-      : {};
+    const cursorMeta =
+      gmail.syncCursorMeta && typeof gmail.syncCursorMeta === 'object' ? gmail.syncCursorMeta : {};
 
     const refreshToken = secretBox.decrypt({
       ciphertext: gmail.encryptedRefreshToken,
@@ -408,6 +424,7 @@ export function createGmailSyncService({
         clientId: env.GOOGLE_CLIENT_ID,
         clientSecret: env.GOOGLE_CLIENT_SECRET,
         refreshToken,
+        signal,
       });
       accessToken = refreshed.accessToken;
     } catch (err) {
@@ -448,16 +465,36 @@ export function createGmailSyncService({
     let completedFullBatch = true;
     let partialFailure = null;
     const pendingGaps = [];
+    let backfillProcessed = 0;
 
     // Phase A: Initial bounded backfill ensuring no gap between snapshot and live history boundary.
     if (!cursorMeta.backfillDone || !snapHistoryId) {
       const boundaryProfile = cursorMeta.snapshotBoundaryHistoryId
         ? { historyId: cursorMeta.snapshotBoundaryHistoryId }
-        : await gmailClient.fetchProfile({ accessToken });
+        : await gmailClient.fetchProfile({ accessToken, signal });
       const boundaryHistoryId = boundaryProfile.historyId || snapHistoryId;
 
       if (boundaryHistoryId && !cursorMeta.snapshotBoundaryHistoryId) {
         nextCursorMeta.snapshotBoundaryHistoryId = boundaryHistoryId;
+        await withOwnerTransaction(db, connection.userId, async (tx) => {
+          const fence = await verifySyncFence(tx, {
+            job,
+            userId: connection.userId,
+            connectionId: connection.id,
+            snapSyncGeneration,
+          });
+
+          if (!fence.valid) {
+            throw Object.assign(new Error('Initial snapshot fence was lost'), {
+              code: 'SYNC_FENCED',
+            });
+          }
+
+          await tx.gmailConnection.update({
+            where: { connectionId: connection.id },
+            data: { syncCursorMeta: nextCursorMeta },
+          });
+        });
       }
 
       const scan = await runBoundedMessageScan({
@@ -468,7 +505,10 @@ export function createGmailSyncService({
         accessToken,
         sinceDate: connection.coverageStart,
         now,
+        signal,
       });
+
+      backfillProcessed = scan.processedCount;
 
       if (scan.truncated) {
         pendingGaps.push({
@@ -485,10 +525,15 @@ export function createGmailSyncService({
     // Phase B: Incremental history.list replay from committed opaque historyId boundary.
     if (nextHistoryId) {
       let pageToken = '';
-      let processedMessages = 0;
+      let processedMessages = backfillProcessed;
+
+      if (processedMessages >= env.MAX_SYNC_MESSAGES_PER_RUN) {
+        completedFullBatch = false;
+      }
       let latestListHistoryId = nextHistoryId;
       let safeBoundary = nextHistoryId;
       const seenMessages = new Set();
+      let pagesRead = 0;
 
       try {
         while (processedMessages < env.MAX_SYNC_MESSAGES_PER_RUN) {
@@ -496,7 +541,9 @@ export function createGmailSyncService({
             accessToken,
             startHistoryId: nextHistoryId,
             pageToken,
+            signal,
           });
+          pagesRead += 1;
 
           if (page.historyId && compareHistoryIds(page.historyId, latestListHistoryId) > 0) {
             latestListHistoryId = page.historyId;
@@ -505,12 +552,31 @@ export function createGmailSyncService({
           for (const record of page.history) {
             const recordId = record?.id ? String(record.id) : null;
             const addedItems = [
-              ...(Array.isArray(record?.messagesAdded) ? record.messagesAdded.map((entry) => entry.message?.id) : []),
+              ...(Array.isArray(record?.messagesAdded)
+                ? record.messagesAdded.map((entry) => entry.message?.id)
+                : []),
               ...(Array.isArray(record?.messages) ? record.messages.map((msg) => msg?.id) : []),
             ].filter(Boolean);
 
             for (const messageId of addedItems) {
               if (seenMessages.has(messageId)) {
+                continue;
+              }
+
+              // Receipted messages cannot exhaust the budget while replaying a partially processed record.
+              const receipt = await db.prisma.sourceReceipt.findUnique({
+                where: {
+                  userId_sourceKey_externalEventKey: {
+                    userId: connection.userId,
+                    sourceKey: `GMAIL:${connection.id}`,
+                    externalEventKey: messageId,
+                  },
+                },
+                select: { id: true },
+              });
+
+              if (receipt) {
+                seenMessages.add(messageId);
                 continue;
               }
 
@@ -530,6 +596,7 @@ export function createGmailSyncService({
                 accessToken,
                 messageId,
                 now,
+                signal,
               });
             }
 
@@ -546,6 +613,12 @@ export function createGmailSyncService({
             break;
           }
 
+          // Hitting the cap at a page boundary still leaves unread history pages.
+          if (processedMessages >= env.MAX_SYNC_MESSAGES_PER_RUN || pagesRead >= 10) {
+            completedFullBatch = false;
+            break;
+          }
+
           pageToken = page.nextPageToken;
         }
 
@@ -557,7 +630,7 @@ export function createGmailSyncService({
       } catch (err) {
         if (err.code === 'GMAIL_HISTORY_EXPIRED') {
           // Capture fresh profile boundary BEFORE running bounded recovery backfill.
-          const recoveryProfile = await gmailClient.fetchProfile({ accessToken });
+          const recoveryProfile = await gmailClient.fetchProfile({ accessToken, signal });
           const recoveryScan = await runBoundedMessageScan({
             userId: connection.userId,
             connectionId: connection.id,
@@ -566,6 +639,7 @@ export function createGmailSyncService({
             accessToken,
             sinceDate: connection.lastSuccessAt || connection.coverageStart,
             now,
+            signal,
           });
 
           pendingGaps.push({
@@ -587,6 +661,7 @@ export function createGmailSyncService({
     }
 
     let needsFollowUp = false;
+    let committed = false;
 
     await withOwnerTransaction(db, connection.userId, async (tx) => {
       const fence = await verifySyncFence(tx, {
@@ -611,7 +686,8 @@ export function createGmailSyncService({
       }
 
       // Advance historyId only up to the safe contiguous boundary; never advance processedGeneration on partial failure.
-      const shouldCommitHistory = nextHistoryId && compareHistoryIds(nextHistoryId, currentGmail.historyId) >= 0;
+      const shouldCommitHistory =
+        nextHistoryId && compareHistoryIds(nextHistoryId, currentGmail.historyId) >= 0;
 
       await tx.gmailConnection.update({
         where: { connectionId: connection.id },
@@ -642,7 +718,12 @@ export function createGmailSyncService({
       needsFollowUp =
         !partialFailure &&
         (currentGmail.requestedGeneration > snapRequestedGeneration || !completedFullBatch);
+      committed = true;
     });
+
+    if (!committed) {
+      return { fenced: true };
+    }
 
     if (partialFailure) {
       throw partialFailure;
@@ -656,7 +737,12 @@ export function createGmailSyncService({
   }
 
   /** Renew expiring watches (daily / <24h) and enqueue periodic fallback syncs during scheduler ticks. */
-  async function schedulePeriodicWork({ now = new Date(), userIds = null } = {}) {
+  async function schedulePeriodicWork({
+    now = new Date(),
+    userIds = null,
+    deadlineAt = Date.now() + 10_000,
+  } = {}) {
+    const signal = AbortSignal.timeout(Math.max(1, Math.min(10_000, deadlineAt - Date.now())));
     const resolvedUserIds = Array.isArray(userIds) && userIds.length > 0 ? userIds : null;
     const active = await db.prisma.integrationConnection.findMany({
       where: {
@@ -665,6 +751,8 @@ export function createGmailSyncService({
         ...(resolvedUserIds ? { userId: { in: resolvedUserIds } } : {}),
       },
       include: { gmailConnection: true },
+      orderBy: [{ lastAttemptAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
+      take: env.MAX_JOBS_PER_TICK,
     });
 
     let reconciliationsQueued = 0;
@@ -672,6 +760,14 @@ export function createGmailSyncService({
     let watchRenewalsFailed = 0;
 
     for (const conn of active) {
+      if (signal.aborted) {
+        break;
+      }
+
+      await db.prisma.integrationConnection.update({
+        where: { id: conn.id },
+        data: { lastAttemptAt: now },
+      });
       const gmail = conn.gmailConnection;
 
       if (!gmail || !gmail.encryptedRefreshToken) {
@@ -680,7 +776,8 @@ export function createGmailSyncService({
 
       const watchDue =
         Boolean(env.PUBSUB_TOPIC_NAME) &&
-        (!gmail.watchExpiresAt || gmail.watchExpiresAt.getTime() <= now.getTime() + WATCH_RENEWAL_BUFFER_MS);
+        (!gmail.watchExpiresAt ||
+          gmail.watchExpiresAt.getTime() <= now.getTime() + WATCH_RENEWAL_BUFFER_MS);
 
       if (watchDue) {
         try {
@@ -693,23 +790,32 @@ export function createGmailSyncService({
             clientId: env.GOOGLE_CLIENT_ID,
             clientSecret: env.GOOGLE_CLIENT_SECRET,
             refreshToken,
+            signal,
           });
           const watchResult = await gmailClient.watchMailbox({
             accessToken,
             topicName: env.PUBSUB_TOPIC_NAME,
+            signal,
           });
 
           if (watchResult.watchExpiresAt) {
             // Update watchExpiresAt only if syncGeneration has not moved; never overwrite historyId here.
             await db.prisma.gmailConnection.updateMany({
-              where: { connectionId: conn.id, userId: conn.userId, syncGeneration: gmail.syncGeneration },
+              where: {
+                connectionId: conn.id,
+                userId: conn.userId,
+                syncGeneration: gmail.syncGeneration,
+              },
               data: { watchExpiresAt: watchResult.watchExpiresAt },
             });
             watchRenewalsSucceeded += 1;
           }
         } catch (err) {
           watchRenewalsFailed += 1;
-          logger?.warn({ connectionId: conn.id, errorCode: err?.code || 'WATCH_RENEW_FAILED' }, 'Gmail watch renewal failed');
+          logger?.warn(
+            { connectionId: conn.id, errorCode: err?.code || 'WATCH_RENEW_FAILED' },
+            'Gmail watch renewal failed',
+          );
         }
       }
 

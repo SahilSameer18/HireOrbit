@@ -5,8 +5,9 @@ import { useResource } from '../../hooks/useResource';
 import { Button, EmptyState, ErrorNotice, PageHeader, ResourceState } from '../../components/ui';
 import { Icon } from '../../components/Icon';
 import { useWorkspace } from '../../hooks/useWorkspace';
-import { dateLabel, label, taskTimeLabel } from '../shared/format';
+import { dateLabel, label, requestDeadlineLabel, taskTimeLabel } from '../shared/format';
 import { TaskActions } from '../tasks/TaskActions';
+import { RequestTimingDialog } from '../requests/RequestTimingDialog';
 
 const BUCKETS = [
   ['overdue', 'Overdue'],
@@ -21,9 +22,14 @@ export function TodayPage() {
   const { revision, coverage, changed } = useWorkspace();
   const resource = useResource('/today', revision);
   const reviews = useResource('/review?limit=2', revision);
-  const requests = useResource('/requests?state=OPEN&limit=8', revision);
+  const [requestCursor, setRequestCursor] = useState('');
+  const requests = useResource(
+    `/requests?state=OPEN&limit=8${requestCursor ? `&cursor=${encodeURIComponent(requestCursor)}` : ''}`,
+    revision,
+  );
   const [busyRequestId, setBusyRequestId] = useState('');
   const [requestError, setRequestError] = useState(null);
+  const [timingRequest, setTimingRequest] = useState(null);
   const data = resource.data;
   const gmailHealthy = coverage.data?.sources?.some(
     (source) => source.source === 'GMAIL' && source.health === 'HEALTHY',
@@ -117,47 +123,76 @@ export function TodayPage() {
                   Open review <Icon name="arrow" />
                 </Link>
               </section>
-              {Boolean(requests.data?.items?.length) && (
-                <section className="panel">
-                  <h2>Open requests</h2>
-                  <p className="muted mt-2">
-                    Each open reply or document item resolves independently.
-                  </p>
-                  <ErrorNotice error={requestError} />
-                  <div className="stack-sm mt-4">
-                    {requests.data.items.map((item) => (
-                      <article key={item.id} className="task-row">
-                        <div className="stack-sm">
-                          <strong>{label(item.requestKind)}</strong>
-                          {item.application && (
-                            <Link to={`/applications/${item.application.id}`} className="text-link">
-                              {item.application.company} · {item.application.roleTitle}
-                            </Link>
-                          )}
-                          {(item.dueDate || item.promisedDate) && (
-                            <small className="muted">
-                              {item.dueDate
-                                ? `Due ${dateLabel(item.dueDate, item.timezone)}`
-                                : `Promised update ${dateLabel(item.promisedDate, item.timezone)}`}
-                            </small>
-                          )}
-                        </div>
-                        <Button
-                          busy={busyRequestId === item.id}
-                          disabled={Boolean(busyRequestId)}
-                          onClick={() => resolveRequest(item)}
-                        >
-                          Resolve
+              <ResourceState resource={requests}>
+                {(Boolean(requests.data?.items?.length) || Boolean(requestCursor)) && (
+                  <section className="panel requests-panel">
+                    <h2>Open requests</h2>
+                    <p className="muted mt-2">
+                      Replies, documents, and deadlines that still need your attention.
+                    </p>
+                    <ErrorNotice error={requestError} />
+                    <div className="stack-sm mt-4">
+                      {requests.data.items.map((item) => (
+                        <article key={item.id} className="request-card">
+                          <div className="stack-sm">
+                            <strong>{label(item.requestKind)}</strong>
+                            {item.application && (
+                              <Link
+                                to={`/applications/${item.application.id}`}
+                                className="text-link"
+                              >
+                                {item.application.company} · {item.application.roleTitle}
+                              </Link>
+                            )}
+                            {!item.application && (
+                              <Link className="text-link" to="/review">
+                                Confirm application in Review
+                              </Link>
+                            )}
+                            {(item.actualDueAt || item.dueDate || item.promisedDate) && (
+                              <small className="muted">{requestDeadlineLabel(item)}</small>
+                            )}
+                          </div>
+                          <div className="actions">
+                            {item.applicationId && (
+                              <Button
+                                onClick={() => setTimingRequest(item)}
+                                disabled={Boolean(busyRequestId)}
+                              >
+                                Set deadline
+                              </Button>
+                            )}
+                            <Button
+                              busy={busyRequestId === item.id}
+                              disabled={Boolean(busyRequestId)}
+                              onClick={() => resolveRequest(item)}
+                            >
+                              Resolve
+                            </Button>
+                          </div>
+                        </article>
+                      ))}
+                    </div>
+                    <div className="actions mt-4">
+                      {requestCursor && (
+                        <Button onClick={() => setRequestCursor('')}>Latest requests</Button>
+                      )}
+                      {requests.data?.nextCursor && (
+                        <Button onClick={() => setRequestCursor(requests.data.nextCursor)}>
+                          Older requests
                         </Button>
-                      </article>
-                    ))}
-                  </div>
-                </section>
-              )}
+                      )}
+                    </div>
+                  </section>
+                )}
+              </ResourceState>
             </aside>
           </div>
         )}
       </ResourceState>
+      {timingRequest && (
+        <RequestTimingDialog item={timingRequest} onClose={() => setTimingRequest(null)} />
+      )}
     </>
   );
 }
@@ -165,6 +200,9 @@ export function TodayPage() {
 /** A highlighted first row shares the same actions as the rest, without duplicating the task. */
 function AgendaRow({ task, bucket, title, focus }) {
   const date = task.dueDate || task.dueAt || task.remindAt;
+  const applicationLabel = task.applicationId
+    ? 'Open application'
+    : 'Confirm application in Review';
 
   return (
     <article className={`agenda-row ${focus ? 'agenda-row-focus' : ''}`}>
@@ -176,8 +214,8 @@ function AgendaRow({ task, bucket, title, focus }) {
       <div className="agenda-task">
         <div className="agenda-task-copy">
           <h2>{label(task.title || task.type)}</h2>
-          <Link to={`/applications/${task.applicationId}`}>
-            {task.application?.company || 'Open application'}
+          <Link to={task.applicationId ? `/applications/${task.applicationId}` : '/review'}>
+            {task.application?.company || applicationLabel}
             {task.application?.roleTitle && ` · ${task.application.roleTitle}`}
           </Link>
           {task.remindAt && (

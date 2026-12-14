@@ -4,6 +4,7 @@ import { withOwnerTransaction } from '../../shared/transaction.js';
 import { ConflictError, DomainError, NotFoundError } from '../../utils/errors.js';
 import { setReceiptState } from '../capture/capture.service.js';
 import { cancelTask, createTask, snapshotTask } from '../tasks/task.service.js';
+import { restoreConversationChanges } from '../conversations/conversation-audit.service.js';
 
 /** Restore only application fields recorded by the capture writer, never arbitrary audit JSON keys. */
 function applicationRestoration(snapshot, now) {
@@ -14,12 +15,14 @@ function applicationRestoration(snapshot, now) {
 
   return {
     // Older capture snapshots predate editable company/role fields; leave those fields untouched.
-    ...(snapshot.company !== undefined ? {
-      company: snapshot.company,
-      companyKey: snapshot.companyKey,
-      roleTitle: snapshot.roleTitle,
-      roleKey: snapshot.roleKey,
-    } : {}),
+    ...(snapshot.company !== undefined
+      ? {
+          company: snapshot.company,
+          companyKey: snapshot.companyKey,
+          roleTitle: snapshot.roleTitle,
+          roleKey: snapshot.roleKey,
+        }
+      : {}),
     stage: snapshot.stage,
     jobUrl: snapshot.jobUrl,
     jobUrlKey: snapshot.jobUrlKey,
@@ -38,7 +41,9 @@ async function restoreTasks(tx, { userId, applicationId, audit }) {
   const affectedIds = audit.afterDiff.tasks.map((task) => task.id);
 
   for (const expected of audit.afterDiff.tasks) {
-    const task = await tx.actionTask.findFirst({ where: { id: expected.id, userId, applicationId } });
+    const task = await tx.actionTask.findFirst({
+      where: { id: expected.id, userId, applicationId },
+    });
     const newer = await tx.actionTask.findFirst({
       where: {
         userId,
@@ -89,7 +94,14 @@ export function createAuditService({ db }) {
         return { auditId: id, undone: true, alreadyUndone: true };
       }
 
-      if (!['CAPTURE_APPLIED', 'REVIEW_IGNORED', 'APPLICATION_EDITED', 'APPLICATION_ARCHIVED'].includes(audit.action)) {
+      if (
+        ![
+          'CAPTURE_APPLIED',
+          'REVIEW_IGNORED',
+          'APPLICATION_EDITED',
+          'APPLICATION_ARCHIVED',
+        ].includes(audit.action)
+      ) {
         throw new DomainError('This audit operation cannot be undone');
       }
 
@@ -108,9 +120,11 @@ export function createAuditService({ db }) {
         throw new ConflictError('Another request already claimed this undo');
       }
 
-      const capture = audit.afterDiff.captureEventId ? await tx.captureEvent.findFirst({
-        where: { id: audit.afterDiff.captureEventId, userId },
-      }) : null;
+      const capture = audit.afterDiff.captureEventId
+        ? await tx.captureEvent.findFirst({
+            where: { id: audit.afterDiff.captureEventId, userId },
+          })
+        : null;
 
       if (['CAPTURE_APPLIED', 'REVIEW_IGNORED'].includes(audit.action) && !capture) {
         throw new NotFoundError();
@@ -123,11 +137,16 @@ export function createAuditService({ db }) {
           throw new ConflictError('Review changed after the ignore decision');
         }
 
+        await restoreConversationChanges(tx, { userId, audit, capture, ignoreCapture: false, now });
+
         await tx.reviewItem.update({
           where: { id: review.id },
           data: { state: 'PENDING', version: { increment: 1 }, resolvedAt: null },
         });
-        await tx.captureEvent.update({ where: { id: capture.id }, data: { state: 'NEEDS_REVIEW' } });
+        await tx.captureEvent.update({
+          where: { id: capture.id },
+          data: { state: 'NEEDS_REVIEW' },
+        });
         await setReceiptState(tx, userId, capture.normalizedFields.envelope, 'NEEDS_REVIEW');
 
         if (review.priority === 'URGENT') {
@@ -143,17 +162,23 @@ export function createAuditService({ db }) {
           });
         }
       } else {
-        const application = await tx.application.findFirst({ where: { id: audit.entityId, userId } });
+        const application = await tx.application.findFirst({
+          where: { id: audit.entityId, userId },
+        });
 
         if (!application || application.version !== audit.expectedVersion) {
           throw new ConflictError('Application changed after this capture');
         }
 
         await restoreTasks(tx, { userId, applicationId: application.id, audit });
+        await restoreConversationChanges(tx, { userId, audit, capture, ignoreCapture: true, now });
 
         const restored = await tx.application.update({
           where: { id_userId: { id: application.id, userId } },
-          data: { ...applicationRestoration(audit.beforeDiff.application, now), version: { increment: 1 } },
+          data: {
+            ...applicationRestoration(audit.beforeDiff.application, now),
+            version: { increment: 1 },
+          },
         });
 
         await tx.applicationEvent.create({
@@ -171,6 +196,52 @@ export function createAuditService({ db }) {
 
         if (capture) {
           await tx.captureEvent.update({ where: { id: capture.id }, data: { state: 'IGNORED' } });
+
+          if (capture.connectionId && capture.externalThreadId) {
+            const links = await tx.applicationThread.findMany({
+              where: {
+                userId,
+                applicationId: application.id,
+                conversation: {
+                  connectionId: capture.connectionId,
+                  externalThreadId: capture.externalThreadId,
+                },
+              },
+              select: { conversationId: true },
+            });
+            const remainingEvidence = await tx.applicationEvent.findFirst({
+              where: {
+                userId,
+                applicationId: application.id,
+                captureEvent: {
+                  connectionId: capture.connectionId,
+                  externalThreadId: capture.externalThreadId,
+                  state: 'COMMITTED',
+                },
+              },
+              orderBy: { occurredAt: 'desc' },
+              select: { id: true },
+            });
+
+            // Retain an association only when another committed capture still supports it.
+            for (const link of links) {
+              const where = {
+                applicationId_conversationId: {
+                  applicationId: application.id,
+                  conversationId: link.conversationId,
+                },
+              };
+
+              if (remainingEvidence) {
+                await tx.applicationThread.update({
+                  where,
+                  data: { evidenceEventId: remainingEvidence.id },
+                });
+              } else {
+                await tx.applicationThread.delete({ where });
+              }
+            }
+          }
           await tx.reviewItem.updateMany({
             where: { userId, captureEventId: capture.id, state: 'APPROVED' },
             data: { state: 'SUPERSEDED', version: { increment: 1 } },
@@ -197,4 +268,3 @@ export function createAuditService({ db }) {
 
   return { undo };
 }
-

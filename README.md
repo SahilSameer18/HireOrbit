@@ -4,12 +4,12 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 & Phase 2 core implemented — Phase 1 manual workspace and Phase 2 Gmail OAuth, fenced sync, deterministic recognition rules, multi-role conversation bridge, open requests/rules APIs, holdout scoring, and Phase 2 client UI are verified locally against Neon PostgreSQL and mocked Google endpoints (`GMAIL_ENABLED=false` by default). Live external Google OAuth/Pub/Sub round-trips, deployed external cron triggers, notification delivery (`Phase 3`), and browser extension capture (`Phase 4`) remain next.
+**Status:** Phase 1 & Phase 2 core implemented; Phase 2 local audit corrections are verified; external release gates remain open — Phase 1 manual workspace and Phase 2 Gmail OAuth, fenced sync, deterministic recognition rules, multi-role conversation bridge, open requests/rules APIs, holdout scoring, and Phase 2 client UI are verified locally against Neon PostgreSQL and mocked Google endpoints (`GMAIL_ENABLED=false` by default). Live external Google OAuth/Pub/Sub round-trips, deployed external cron triggers, notification delivery (`Phase 3`), and browser extension capture (`Phase 4`) remain next.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
 - Phase 1 plan (6 subphases): [docs/phases/PHASE_1_PLAN.md](docs/phases/PHASE_1_PLAN.md)
-- Phase 2 plan (ready to start): [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
+- Phase 2 plan and open verification gates: [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
 - Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
 - Target folder structure: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
 - Phase 0 spikes: [spikes/README.md](spikes/README.md)
@@ -31,12 +31,7 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 80 backend tests passed against the configured PostgreSQL
-  database, with no skips, plus 10 client tests and 25 sanitized parser holdout
-  fixtures (`node scripts/parser-report.mjs`). Client lint/build/formatting, Prisma
-  validation, static checks, and 6 Gmail spike tests passed. External Google
-  OAuth/Pub/Sub live smoke and remote hosted cron execution were mocked/not run
-  against external servers; the updated GitHub CI run was not observed.
+- Current verification: 99 backend tests passed against configured PostgreSQL with zero skips; 11 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, six Gmail spike tests, and Prisma schema/migration checks passed. Route rendering was verified with real synthetic-account API responses. Final interactive browser verification was blocked by the browser runtime; live Google and deployed cron execution remain unverified.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
 
 Proxy trust is disabled by default. When deploying behind a reverse proxy, set
@@ -251,3 +246,18 @@ password hashes, session hashes, encrypted refresh tokens, and OAuth/PKCE attemp
 - Recognition rules (`modules/recognition/`) extract structured events and exact
   vs. flagged ambiguous dates purely in memory and default new rules to
   `SHADOW` until validated against held-out samples (`scripts/parser-report.mjs`).
+
+
+### Phase 2 scheduled sync and local fallback
+
+The minimum signed trigger is implemented in `scheduler/worker.mjs` and `scheduler/trigger.mjs`; `scheduler/wrangler.jsonc` declares the five-minute schedule. There are no new runtime dependencies. The trigger uses HMAC-SHA256, fresh nonces, HTTPS, bounded retries and visible failure results. It calls the existing protected tick rather than keeping an idle backend awake. [Cloudflare Cron Trigger configuration](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
+
+For a running local backend, configure `SCHEDULER_ENABLED=true` and a random `SCHEDULER_SECRET` of at least 32 characters in the ignored `server/.env`, then run:
+
+```powershell
+node --env-file=server/.env scripts/run-sync-tick.mjs --local
+```
+
+This is an explicit local tick, not independent hosted capture. Deployment requires a hosted HTTPS backend and a Cloudflare account. Deploy with `npx wrangler deploy --config scheduler/wrangler.jsonc`, then configure Worker secrets `API_ORIGIN` (the backend origin) and `SCHEDULER_SECRET` (matching the backend) with `npx wrangler secret put <NAME> --config scheduler/wrangler.jsonc`. Never commit these values. Verify scheduled capture and catch-up with the browser closed before closing the Phase 2 gate.
+
+Request deadlines can be confirmed with **Set deadline** on Today or application detail. `PATCH /api/v1/requests/:id/timing` requires `{ expectedVersion, timing }`; timing must include `confirmed: true`, an IANA `timezone`, and either `dueAt` or `dueDate`. This changes the existing task without resolving the request.

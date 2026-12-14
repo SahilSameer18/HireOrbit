@@ -114,13 +114,13 @@ HireOrbit/
 │           ├── audit/                  [exists: validation/routes/controller/service; compensating undo]
 │           ├── coverage/               [exists: coverage service/controller/routes; adapter recovery in Phase 6]
 │           ├── contacts/               [exists: contact service/controller/routes/validation and owner-safe links]
-│           ├── conversations/          [Phase 2: Conversation, ApplicationThread, 4 requests]
+│           ├── conversations/          [exists: conversations, request lifecycle/timing and guarded undo]
 │           ├── recognition/            [exists: deterministic rules, date parser & SHADOW/kill switches]
 │           ├── tasks/                  [exists: task persistence/management/policy + API files; Guardian Phase 3]
 │           ├── notifications/          [Phase 3: NotificationOutbox & delivery receipts]
 │           ├── analytics/              [Phase 7: basic counts & outreach templates]
 │           └── integrations/           [Phase 2–5: external I/O only -> hands raw data to capture/]
-│               ├── gmail/              [Phase 2: 2.2–2.4 OAuth, Pub/Sub, sync, watch & extractor complete; 2.5 capture bridge pending]
+│               ├── gmail/              [exists: OAuth, Pub/Sub, fenced sync, extractor and capture bridge]
 │               ├── telegram/           [Phase 3: pairing, BotAction callbacks, commands]
 │               ├── extension/          [Phase 4: pairing codes & scoped tokens]
 │               └── calendar/           [Phase 5: optional .ics export]
@@ -133,9 +133,10 @@ HireOrbit/
 │   ├── popup/
 │   └── shared/
 │
-├── scheduler/                          [Phase 2.3 if approved: sync tick caller; Phase 3 extends for notifications]
-│   ├── src/worker.js
-│   └── wrangler.toml
+├── scheduler/                          [exists: signed sync caller; deployment unverified]
+│   ├── worker.mjs
+│   ├── trigger.mjs
+│   └── wrangler.jsonc
 │
 ├── packages/contracts/                 [Later: `@hireorbit/contracts` once client & server share code]
 │
@@ -285,3 +286,14 @@ HireOrbit/
 - `server/test/phase2-conversations-bridge.integration.test.js`: Neon PostgreSQL
   end-to-end suite covering live capture bridge, partial requests, multi-role threads,
   cross-source convergence, rule disable, zero raw mail persistence, and `GMAIL_ENABLED=false`.
+
+
+### Implemented Phase 2 audit corrections (2026-12-14)
+
+- `server/src/modules/conversations/conversation-request.service.js`: causal request/task persistence, timing confirmation reconciliation and approved reply/contact-policy effects.
+- `server/src/modules/conversations/conversation-audit.service.js`: bounded request/task snapshots and version-checked compensating undo.
+- `client/src/features/applications/ApplicationConversations.jsx`: bounded conversation and request pagination.
+- `client/src/features/requests/RequestTimingDialog.jsx`: explicit deadline confirmation, leaving the request open.
+- `scheduler/worker.mjs`, `scheduler/trigger.mjs`, `scheduler/wrangler.jsonc`: implemented Cloudflare caller and configuration, not a deployed service.
+- `scripts/run-sync-tick.mjs`: explicit signed local/remote tick CLI.
+- `server/test/phase2-regressions.test.js`, `server/test/phase2-integrity.integration.test.js`, `server/test/scheduler-trigger.test.js`: date, rule, cursor, policy, Review/undo, lease, OAuth, pagination and trigger regressions.

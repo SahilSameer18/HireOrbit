@@ -31,6 +31,8 @@ export function buildConsentDisclosure() {
       'Google gmail.readonly technically allows reading messages in the connected mailbox. Search queries narrow what HireOrbit fetches, not the underlying OAuth grant.',
     processingAndRetention:
       'HireOrbit extracts job-tracking fields transiently in memory, never stores raw email bodies or snippets, and keeps bounded dedup receipts (90 days) plus minimal event and thread metadata.',
+    operatorAccess:
+      'The server operator controls the application and its encryption keys and can technically access connected mail. Connect only an account you trust this deployment to process.',
     disconnectAndTestingMode:
       'Disconnect anytime in Settings to wipe stored credentials and stop sync. While this project runs in Google OAuth Testing mode, authorizations expire roughly every 7 days and require reconnecting inside HireOrbit.',
   };
@@ -129,7 +131,7 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
       const rows = await tx.$queryRaw`
         SELECT
           "id", "userId", "sessionId", "kind", "encryptedPkceVerifier",
-          "redirectUri", "targetConnectionId", "connectionGeneration", "expiresAt", "consumedAt"
+          "redirectUri", "targetConnectionId", "connectionGeneration", "expiresAt", "consumedAt", "createdAt"
         FROM "OAuthAttempt"
         WHERE "stateHash" = ${stateHash}
         FOR UPDATE
@@ -141,7 +143,10 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
       }
 
       if (attempt.userId !== userId || attempt.sessionId !== sessionId) {
-        throw new ForbiddenError('OAuth callback does not match the active session', 'OAUTH_SESSION_MISMATCH');
+        throw new ForbiddenError(
+          'OAuth callback does not match the active session',
+          'OAUTH_SESSION_MISMATCH',
+        );
       }
 
       if (attempt.consumedAt) {
@@ -155,7 +160,10 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
       });
 
       if (new Date(attempt.expiresAt) <= now) {
-        throw new DomainError('OAuth attempt expired; start connecting again', 'OAUTH_STATE_EXPIRED');
+        throw new DomainError(
+          'OAuth attempt expired; start connecting again',
+          'OAUTH_STATE_EXPIRED',
+        );
       }
 
       if (attempt.redirectUri !== env.GOOGLE_REDIRECT_URI) {
@@ -225,7 +233,10 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
       });
 
       if (claimedByOther) {
-        throw new ConflictError('This Gmail account is already connected to another workspace', 'GMAIL_ACCOUNT_IN_USE');
+        throw new ConflictError(
+          'This Gmail account is already connected to another workspace',
+          'GMAIL_ACCOUNT_IN_USE',
+        );
       }
 
       let existing = null;
@@ -264,13 +275,24 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
           },
           include: { gmailConnection: true },
         });
+
+        // An untargeted account chooser must not undo a disconnect that happened while Google was open.
+        if (existing?.disconnectedAt && existing.disconnectedAt >= new Date(attempt.createdAt)) {
+          throw new ConflictError(
+            'Connection was disconnected during authorization; start connecting again',
+            'STALE_CONNECTION_GENERATION',
+          );
+        }
       }
 
       const connectionId = existing?.id || crypto.randomUUID();
       const nextGeneration = existing ? existing.generation + 1 : 1;
-      const nextSyncGeneration = existing?.gmailConnection ? existing.gmailConnection.syncGeneration + 1 : 1;
+      const nextSyncGeneration = existing?.gmailConnection
+        ? existing.gmailConnection.syncGeneration + 1
+        : 1;
       const nextRequestedGen = (existing?.gmailConnection?.requestedGeneration || 0) + 1;
-      const coverageStart = existing?.coverageStart || new Date(now.getTime() - INITIAL_BACKFILL_DAYS * DAY_MS);
+      const coverageStart =
+        existing?.coverageStart || new Date(now.getTime() - INITIAL_BACKFILL_DAYS * DAY_MS);
 
       const encryptedRefreshToken = secretBox.encrypt({
         plaintext: tokens.refreshToken,
@@ -396,6 +418,7 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
         ...buildExpiryStatus(conn.expiresAt, now),
       })),
       gaps,
+      manualRevokeUrl: MANUAL_GOOGLE_REVOKE_URL,
       disclosure: buildConsentDisclosure(),
       manualRevokeUrl: MANUAL_GOOGLE_REVOKE_URL,
     };
@@ -422,7 +445,10 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
       assertOwned(connection, 'Gmail connection not found');
 
       if (connection.status !== 'CONNECTED' || !connection.gmailConnection) {
-        throw new ConflictError('Gmail connection is not active; reconnect required', 'GMAIL_NOT_CONNECTED');
+        throw new ConflictError(
+          'Gmail connection is not active; reconnect required',
+          'GMAIL_NOT_CONNECTED',
+        );
       }
 
       const updated = await tx.gmailConnection.update({
@@ -456,61 +482,78 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
   async function disconnect({ userId, connectionId }) {
     const now = new Date();
 
-    const { disconnectedGeneration, encryptedRefreshToken } = await withOwnerTransaction(db, userId, async (tx) => {
-      const connection = await tx.integrationConnection.findFirst({
-        where: { id: connectionId, userId, kind: 'GMAIL' },
-        include: {
-          gmailConnection: {
-            select: {
-              connectionId: true,
-              encryptedRefreshToken: true,
-              syncGeneration: true,
+    const { disconnectedGeneration, encryptedRefreshToken } = await withOwnerTransaction(
+      db,
+      userId,
+      async (tx) => {
+        const connection = await tx.integrationConnection.findFirst({
+          where: { id: connectionId, userId, kind: 'GMAIL' },
+          include: {
+            gmailConnection: {
+              select: {
+                connectionId: true,
+                encryptedRefreshToken: true,
+                syncGeneration: true,
+              },
             },
           },
-        },
-      });
+        });
 
-      assertOwned(connection, 'Gmail connection not found');
+        assertOwned(connection, 'Gmail connection not found');
 
-      const nextGeneration = connection.generation + 1;
-      const encryptedTokenCopy = connection.gmailConnection?.encryptedRefreshToken || null;
+        const nextGeneration = connection.generation + 1;
+        const encryptedTokenCopy = connection.gmailConnection?.encryptedRefreshToken || null;
 
-      await tx.integrationConnection.update({
-        where: { id: connectionId },
-        data: {
-          status: 'DISCONNECTED',
-          generation: nextGeneration,
-          disconnectedAt: now,
-          remoteRevokeStatus: encryptedTokenCopy ? 'NOT_APPLICABLE' : connection.remoteRevokeStatus,
-          lastErrorCode: null,
-        },
-      });
+        // Fence attempts still awaiting a callback. Consumed attempts are checked again at persistence.
+        await tx.oAuthAttempt.updateMany({
+          where: {
+            userId,
+            kind: 'GMAIL',
+            consumedAt: null,
+            OR: [{ targetConnectionId: connectionId }, { targetConnectionId: null }],
+          },
+          data: { consumedAt: now, encryptedPkceVerifier: null },
+        });
 
-      if (connection.gmailConnection) {
-        await tx.gmailConnection.update({
-          where: { connectionId },
+        await tx.integrationConnection.update({
+          where: { id: connectionId },
           data: {
-            encryptedRefreshToken: null,
-            syncGeneration: { increment: 1 },
+            status: 'DISCONNECTED',
+            generation: nextGeneration,
+            disconnectedAt: now,
+            remoteRevokeStatus: encryptedTokenCopy
+              ? 'NOT_APPLICABLE'
+              : connection.remoteRevokeStatus,
+            lastErrorCode: null,
           },
         });
-      }
 
-      // Remove non-leased sync jobs so stale queued runs never wake up after disconnect.
-      await tx.job.deleteMany({
-        where: {
-          userId,
-          connectionId,
-          type: 'GMAIL_SYNC',
-          state: { in: ['PENDING', 'FAILED', 'DEAD_LETTER'] },
-        },
-      });
+        if (connection.gmailConnection) {
+          await tx.gmailConnection.update({
+            where: { connectionId },
+            data: {
+              encryptedRefreshToken: null,
+              syncGeneration: { increment: 1 },
+            },
+          });
+        }
 
-      return {
-        disconnectedGeneration: nextGeneration,
-        encryptedRefreshToken: encryptedTokenCopy,
-      };
-    });
+        // Remove non-leased sync jobs so stale queued runs never wake up after disconnect.
+        await tx.job.deleteMany({
+          where: {
+            userId,
+            connectionId,
+            type: 'GMAIL_SYNC',
+            state: { in: ['PENDING', 'FAILED', 'DEAD_LETTER'] },
+          },
+        });
+
+        return {
+          disconnectedGeneration: nextGeneration,
+          encryptedRefreshToken: encryptedTokenCopy,
+        };
+      },
+    );
 
     if (!encryptedRefreshToken) {
       return {
@@ -550,7 +593,8 @@ export function createGmailService({ db, env, gmailClient, secretBox, logger = n
         ? {}
         : {
             remoteRevokeError: revokeResult.errorCode,
-            warning: 'Disconnected locally, but Google remote token revocation failed. Revoke access directly in your Google Account settings.',
+            warning:
+              'Disconnected locally, but Google remote token revocation failed. Revoke access directly in your Google Account settings.',
           }),
       manualRevokeUrl: MANUAL_GOOGLE_REVOKE_URL,
     };
@@ -596,14 +640,20 @@ async function revokeEncryptedTokenSafely({
       context: { userId, connectionId },
     });
   } catch {
-    logger?.warn({ userId, connectionId }, 'Gmail refresh token decryption failed during revocation');
+    logger?.warn(
+      { userId, connectionId },
+      'Gmail refresh token decryption failed during revocation',
+    );
     return { revoked: false, errorCode: 'TOKEN_DECRYPT_FAILED' };
   }
 
   const outcome = await gmailClient.revokeToken({ token: rawToken });
 
   if (!outcome.revoked) {
-    logger?.warn({ userId, connectionId, errorCode: outcome.errorCode }, 'Remote Gmail revocation did not succeed');
+    logger?.warn(
+      { userId, connectionId, errorCode: outcome.errorCode },
+      'Remote Gmail revocation did not succeed',
+    );
   }
 
   return outcome;

@@ -43,3 +43,6 @@ Desktop.ini
 .idea/
 *.swp
 *.swo
+
+# Local Cloudflare build/runtime state
+.wrangler/

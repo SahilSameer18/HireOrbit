@@ -2,14 +2,25 @@ import { z } from 'zod';
 import { isIP } from 'node:net';
 import { parseEncryptionKey } from '../shared/crypto.js';
 
-const trustedProxyList = z.string().trim().default('')
-  .transform((value) => value === '' ? [] : value.split(',').map((entry) => entry.trim()))
-  .refine((entries) => entries.every((entry) => {
-    const [address, prefix, ...extra] = entry.split('/');
-    const version = isIP(address);
-    return version !== 0 && extra.length === 0 &&
-      (prefix === undefined || (/^\d+$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128)));
-  }), 'TRUST_PROXY must be a comma-separated list of proxy IP addresses or CIDR ranges');
+const trustedProxyList = z
+  .string()
+  .trim()
+  .default('')
+  .transform((value) => (value === '' ? [] : value.split(',').map((entry) => entry.trim())))
+  .refine(
+    (entries) =>
+      entries.every((entry) => {
+        const [address, prefix, ...extra] = entry.split('/');
+        const version = isIP(address);
+        return (
+          version !== 0 &&
+          extra.length === 0 &&
+          (prefix === undefined ||
+            (/^\d+$/.test(prefix) && Number(prefix) <= (version === 4 ? 32 : 128)))
+        );
+      }),
+    'TRUST_PROXY must be a comma-separated list of proxy IP addresses or CIDR ranges',
+  );
 
 const booleanFlag = (defaultValue = false) =>
   z
@@ -23,7 +34,9 @@ const envSchema = z
     PORT: z.coerce.number().int().min(1).max(65535).default(3000),
     APP_ORIGIN: z.string().trim().default('http://localhost:5173'),
     TRUST_PROXY: trustedProxyList,
-    LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
+    LOG_LEVEL: z
+      .enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent'])
+      .default('info'),
 
     DATABASE_URL: z.string().trim().optional().default(''),
     DIRECT_URL: z.string().trim().optional().default(''),
@@ -72,11 +85,17 @@ const envSchema = z
       try {
         const redirectUrl = new URL(cfg.GOOGLE_REDIRECT_URI);
 
-        if (!['http:', 'https:'].includes(redirectUrl.protocol) || redirectUrl.hash || redirectUrl.username || redirectUrl.password) {
+        if (
+          !['http:', 'https:'].includes(redirectUrl.protocol) ||
+          redirectUrl.hash ||
+          redirectUrl.username ||
+          redirectUrl.password
+        ) {
           ctx.addIssue({
             code: 'custom',
             path: ['GOOGLE_REDIRECT_URI'],
-            message: 'GOOGLE_REDIRECT_URI must be an http/https URL without credentials or fragments',
+            message:
+              'GOOGLE_REDIRECT_URI must be an http/https URL without credentials or fragments',
           });
         }
       } catch {
@@ -88,7 +107,10 @@ const envSchema = z
       }
     }
 
-    if (cfg.PUBSUB_TOPIC_NAME && !/^projects\/[^/\s]+\/topics\/[^/\s]+$/.test(cfg.PUBSUB_TOPIC_NAME)) {
+    if (
+      cfg.PUBSUB_TOPIC_NAME &&
+      !/^projects\/[^/\s]+\/topics\/[^/\s]+$/.test(cfg.PUBSUB_TOPIC_NAME)
+    ) {
       ctx.addIssue({
         code: 'custom',
         path: ['PUBSUB_TOPIC_NAME'],
@@ -102,7 +124,8 @@ const envSchema = z
         ctx.addIssue({
           code: 'custom',
           path: ['GMAIL_ENABLED'],
-          message: 'GMAIL_ENABLED=true requires GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URI',
+          message:
+            'GMAIL_ENABLED=true requires GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, and GOOGLE_REDIRECT_URI',
         });
       }
       if (!cfg.TOKEN_ENCRYPTION_KEY) {
@@ -122,11 +145,11 @@ const envSchema = z
       });
     }
 
-    if (cfg.SCHEDULER_ENABLED && !cfg.SCHEDULER_SECRET) {
+    if (cfg.SCHEDULER_ENABLED && cfg.SCHEDULER_SECRET.length < 32) {
       ctx.addIssue({
         code: 'custom',
         path: ['SCHEDULER_SECRET'],
-        message: 'SCHEDULER_ENABLED=true requires SCHEDULER_SECRET',
+        message: 'SCHEDULER_ENABLED=true requires SCHEDULER_SECRET with at least 32 characters',
       });
     }
 

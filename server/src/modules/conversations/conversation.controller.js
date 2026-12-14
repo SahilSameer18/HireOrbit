@@ -24,11 +24,22 @@ export function createConversationController({ conversationService }) {
       res.status(200).json(result);
     }),
 
-    /** Return thread associations and conversation requests linked to one owned application. */
+    /** Confirm one version-checked request deadline and reconcile its existing task. */
+    confirmRequestTiming: asyncHandler(async (req, res) => {
+      const result = await conversationService.confirmRequestTiming({
+        userId: req.user.id,
+        id: req.validatedParams.id,
+        ...req.validatedBody,
+      });
+      res.status(200).json(result);
+    }),
+
+    /** Return bounded thread associations and requests linked to one owned application. */
     listApplicationConversations: asyncHandler(async (req, res) => {
       const result = await conversationService.listApplicationConversations({
         userId: req.user.id,
         applicationId: req.validatedParams.id,
+        query: req.validatedQuery,
       });
 
       res.status(200).json(result);

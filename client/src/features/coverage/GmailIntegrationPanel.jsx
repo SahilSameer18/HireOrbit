@@ -96,7 +96,7 @@ export function GmailIntegrationPanel() {
         method: 'POST',
         body: {},
       });
-      changed('Gmail sync started. New recognized events will appear shortly.');
+      changed('Sync requested. Coverage updates after the background worker completes it.');
     } catch (error) {
       setActionError(error);
     } finally {
@@ -138,7 +138,7 @@ export function GmailIntegrationPanel() {
         method: 'POST',
         body: { expectedVersion: rule.version },
       });
-      changed(`Automation disabled for ${rule.ruleKey}. Future matches route to Review.`);
+      changed(`${label(rule.eventKind)} automation disabled. Future matches route to Review.`);
     } catch (error) {
       setActionError(error);
     } finally {
@@ -151,14 +151,12 @@ export function GmailIntegrationPanel() {
   const rules = rulesState.data?.rules || [];
 
   return (
-    <div className="stack mt-6">
+    <div className="stack">
       <section className="panel">
-        <div className="panel-header">
+        <div className="panel-header integration-heading">
           <div>
-            <h2>Gmail read-only capture</h2>
-            <p className="muted">
-              Optional inbox coverage using Gmail read-only access without storing raw email text.
-            </p>
+            <h2>Gmail</h2>
+            <p className="muted">Read-only inbox capture, without storing raw email text.</p>
           </div>
           {gmail?.enabled && (
             <Button
@@ -175,7 +173,10 @@ export function GmailIntegrationPanel() {
           <div className="notice mb-4" role="status">
             <div>
               <strong>Gmail connected</strong>
-              <p>Read-only inbox access is active. Initial coverage starts from connection time.</p>
+              <p>
+                Read-only access is connected. Check the coverage start and last completed sync
+                below.
+              </p>
             </div>
             <Button onClick={clearCallbackBanner}>Dismiss</Button>
           </div>
@@ -235,11 +236,12 @@ export function GmailIntegrationPanel() {
             connection.expired ||
             connection.expiryWarning ||
             connection.status === 'REVOKED' ||
-            connection.status === 'FAILED';
+            connection.status === 'ERROR' ||
+            connection.status === 'EXPIRED';
 
           return (
-            <article key={connection.id} className="source-row">
-              <div>
+            <article key={connection.id} className="integration-connection">
+              <div className="integration-account">
                 <h3>{connection.externalAccountKey || 'Connected Gmail account'}</h3>
                 <p className="muted">
                   Coverage start:{' '}
@@ -258,6 +260,21 @@ export function GmailIntegrationPanel() {
                     <br />
                     <small className="overdue-label">Last error: {connection.lastErrorCode}</small>
                   </>
+                )}
+                {connection.remoteRevokeStatus === 'FAILED' && (
+                  <p className="overdue-label mt-2">
+                    Disconnected locally. Google access still needs a manual check.{' '}
+                    {safeUrl(gmail.manualRevokeUrl) && (
+                      <a
+                        className="text-link"
+                        href={safeUrl(gmail.manualRevokeUrl)}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        Review Google account permissions
+                      </a>
+                    )}
+                  </p>
                 )}
                 {(connection.expired || connection.expiryWarning) && (
                   <p className="overdue-label mt-2">
@@ -303,15 +320,13 @@ export function GmailIntegrationPanel() {
         })}
       </section>
 
-      <section className="panel">
-        <div className="panel-header">
-          <div>
-            <h2>Recognition rules</h2>
-            <p className="muted">
-              Shadow rules route recognized emails to Review first; disable any rule anytime.
-            </p>
-          </div>
-        </div>
+      <details className="panel integration-details">
+        <summary>
+          Recognition controls <span className="muted">Review and automation settings</span>
+        </summary>
+        <p className="muted mt-4">
+          Shadow rules send matches to Review. You can disable automation for each event type.
+        </p>
         <ErrorNotice error={rulesState.error} />
         {rulesState.loading ? (
           <div className="loading-state" role="status">
@@ -319,12 +334,13 @@ export function GmailIntegrationPanel() {
           </div>
         ) : rules.length ? (
           rules.map((rule) => (
-            <article key={rule.ruleKey} className="source-row">
+            <article key={rule.ruleKey} className="recognition-rule">
               <div>
-                <h3>{rule.ruleKey}</h3>
-                <p className="muted">
-                  {label(rule.eventKind)} · {label(rule.riskClass)}
-                </p>
+                <h3>{label(rule.eventKind)}</h3>
+                <small className="muted">Version {rule.version}</small>
+                {rule.activationBlocked && (
+                  <p className="muted">Validation is required for the deployed rule version.</p>
+                )}
               </div>
               <Badge value={rule.state} />
               <div>
@@ -344,7 +360,7 @@ export function GmailIntegrationPanel() {
         ) : (
           <p className="muted">No recognition rules configured.</p>
         )}
-      </section>
+      </details>
 
       {consentTarget && (
         <Modal
@@ -371,6 +387,9 @@ export function GmailIntegrationPanel() {
               {gmail?.disclosure?.disconnectAndTestingMode ||
                 'While the OAuth consent screen is in Google Testing mode, refresh tokens expire every 7 days and require reconnecting. You can disconnect anytime.'}
             </p>
+            {gmail?.disclosure?.operatorAccess && (
+              <p className="muted">{gmail.disclosure.operatorAccess}</p>
+            )}
             <ErrorNotice error={actionError} />
             <div className="form-footer">
               <Button onClick={() => setConsentTarget(null)} disabled={busyKey === 'connect'}>

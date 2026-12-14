@@ -1,4 +1,5 @@
 import { Prisma } from '../generated/prisma/client.ts';
+import { withOwnerTransaction } from '../shared/transaction.js';
 
 export const DEFAULT_LEASE_SECONDS = 60;
 export const MAX_JOB_ATTEMPTS = 5;
@@ -10,7 +11,7 @@ export const MAX_BACKOFF_MS = 15 * 60 * 1000;
  */
 export function computeRetryRunAfter(attempt, { now = new Date(), randomFn = Math.random } = {}) {
   const exponent = Math.max(0, Number(attempt || 1) - 1);
-  const exponentialMs = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * (2 ** exponent));
+  const exponentialMs = Math.min(MAX_BACKOFF_MS, BASE_BACKOFF_MS * 2 ** exponent);
   const jitterMs = Math.floor(randomFn() * 5000);
 
   return new Date(now.getTime() + exponentialMs + jitterMs);
@@ -24,6 +25,7 @@ export function createJobService({ db, randomFn = Math.random }) {
   async function claimDueJobs({
     types = null,
     userIds = null,
+    excludeIds = [],
     limit = 10,
     leaseSeconds = DEFAULT_LEASE_SECONDS,
     now = new Date(),
@@ -31,11 +33,15 @@ export function createJobService({ db, randomFn = Math.random }) {
     const safeLimit = Math.max(1, Math.min(100, Number(limit) || 10));
     const leaseUntil = new Date(now.getTime() + leaseSeconds * 1000);
     const resolvedUserIds = Array.isArray(userIds) && userIds.length > 0 ? userIds : null;
-    const typeFilter = Array.isArray(types) && types.length > 0
-      ? Prisma.sql`AND "type" = ANY(${types}::text[])`
-      : Prisma.empty;
+    const typeFilter =
+      Array.isArray(types) && types.length > 0
+        ? Prisma.sql`AND "type" = ANY(${types}::text[])`
+        : Prisma.empty;
     const userFilter = resolvedUserIds
       ? Prisma.sql`AND "userId" = ANY(${resolvedUserIds}::text[])`
+      : Prisma.empty;
+    const exclusionFilter = excludeIds.length
+      ? Prisma.sql`AND "id" <> ALL(${excludeIds}::text[])`
       : Prisma.empty;
 
     return db.prisma.$transaction(async (tx) => {
@@ -49,6 +55,7 @@ export function createJobService({ db, randomFn = Math.random }) {
           )
           ${typeFilter}
           ${userFilter}
+          ${exclusionFilter}
           ORDER BY "runAfter" ASC, "createdAt" ASC
           LIMIT ${safeLimit}
           FOR UPDATE SKIP LOCKED
@@ -81,23 +88,65 @@ export function createJobService({ db, randomFn = Math.random }) {
 
   /** Commit job completion only if this worker's lease and fenceToken are still authoritative. */
   async function completeJob({ jobId, fenceToken, now = new Date() }) {
-    const updated = await db.prisma.job.updateMany({
-      where: { id: jobId, state: 'LEASED', fenceToken },
-      data: {
-        state: 'SUCCEEDED',
-        leaseUntil: null,
-        lastErrorCode: null,
-        updatedAt: now,
-      },
+    const job = await db.prisma.job.findFirst({
+      where: { id: jobId, state: 'LEASED', fenceToken, leaseUntil: { gt: now } },
     });
 
-    return { committed: updated.count === 1 };
+    if (!job) {
+      return { committed: false };
+    }
+
+    /** Serialize Gmail completion with wake-ups so new generations always retain a pending job. */
+    async function completeInTransaction(tx) {
+      const commitNow = new Date(Math.max(now.getTime(), Date.now()));
+      let requeue = false;
+      let syncGeneration;
+
+      if (job.type === 'GMAIL_SYNC' && job.connectionId && job.userId) {
+        const connection = await tx.integrationConnection.findFirst({
+          where: { id: job.connectionId, userId: job.userId, status: 'CONNECTED' },
+          include: { gmailConnection: true },
+        });
+        const gmail = connection?.gmailConnection;
+        requeue = Boolean(gmail && gmail.requestedGeneration > gmail.processedGeneration);
+        syncGeneration = gmail?.syncGeneration;
+      }
+
+      const updated = await tx.job.updateMany({
+        where: { id: jobId, state: 'LEASED', fenceToken, leaseUntil: { gt: commitNow } },
+        data: {
+          state: requeue ? 'PENDING' : 'SUCCEEDED',
+          leaseUntil: null,
+          lastErrorCode: null,
+          ...(requeue ? { runAfter: now, attempts: 0, payloadIds: { syncGeneration } } : {}),
+          updatedAt: now,
+        },
+      });
+
+      return { committed: updated.count === 1, requeued: requeue && updated.count === 1 };
+    }
+
+    if (job.userId) {
+      return withOwnerTransaction(db, job.userId, completeInTransaction);
+    }
+
+    return db.prisma.$transaction(completeInTransaction);
+  }
+
+  /** Extend only a still-valid lease; expired or reclaimed workers cannot restore authority. */
+  async function renewLease({ jobId, fenceToken, now = new Date() }) {
+    const result = await db.prisma.job.updateMany({
+      where: { id: jobId, state: 'LEASED', fenceToken, leaseUntil: { gt: now } },
+      data: { leaseUntil: new Date(now.getTime() + DEFAULT_LEASE_SECONDS * 1000) },
+    });
+
+    return result.count === 1;
   }
 
   /** Transition a fenced leased job back to PENDING when follow-up work arrived during execution. */
   async function requeueJob({ jobId, fenceToken, runAfter = new Date(), now = new Date() }) {
     const updated = await db.prisma.job.updateMany({
-      where: { id: jobId, state: 'LEASED', fenceToken },
+      where: { id: jobId, state: 'LEASED', fenceToken, leaseUntil: { gt: now } },
       data: {
         state: 'PENDING',
         leaseUntil: null,
@@ -122,7 +171,7 @@ export function createJobService({ db, randomFn = Math.random }) {
   }) {
     return db.prisma.$transaction(async (tx) => {
       const current = await tx.job.findFirst({
-        where: { id: jobId, state: 'LEASED', fenceToken },
+        where: { id: jobId, state: 'LEASED', fenceToken, leaseUntil: { gt: now } },
         select: { id: true, attempts: true },
       });
 
@@ -132,7 +181,7 @@ export function createJobService({ db, randomFn = Math.random }) {
 
       const deadLettered = nonRetryable || current.attempts >= maxAttempts;
       const updated = await tx.job.updateMany({
-        where: { id: jobId, state: 'LEASED', fenceToken },
+        where: { id: jobId, state: 'LEASED', fenceToken, leaseUntil: { gt: now } },
         data: {
           state: deadLettered ? 'DEAD_LETTER' : 'FAILED',
           leaseUntil: null,
@@ -159,7 +208,12 @@ export function createJobService({ db, randomFn = Math.random }) {
 
     for (const lease of leases) {
       const updated = await db.prisma.job.updateMany({
-        where: { id: lease.jobId, state: 'LEASED', fenceToken: lease.fenceToken },
+        where: {
+          id: lease.jobId,
+          state: 'LEASED',
+          fenceToken: lease.fenceToken,
+          leaseUntil: { gt: now },
+        },
         data: {
           state: 'PENDING',
           leaseUntil: null,
@@ -197,6 +251,7 @@ export function createJobService({ db, randomFn = Math.random }) {
   return {
     claimDueJobs,
     completeJob,
+    renewLease,
     requeueJob,
     failOrRetryJob,
     releaseLeases,

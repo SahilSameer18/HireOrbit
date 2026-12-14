@@ -8,6 +8,10 @@ export function useResource(path, revision = 0) {
   const key = `${path}:${revision}:${attempt}`;
 
   useEffect(() => {
+    if (!path) {
+      return;
+    }
+
     const controller = new AbortController();
 
     request(path, { signal: controller.signal }).then(
@@ -23,7 +27,7 @@ export function useResource(path, revision = 0) {
   }, [path, key]);
 
   return {
-    ...(state.key === key ? state : { data: null, error: null, loading: true }),
+    ...(path && state.key === key ? state : { data: null, error: null, loading: Boolean(path) }),
     reload: () => setAttempt((value) => value + 1),
   };
 }

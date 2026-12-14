@@ -48,7 +48,10 @@ import { createGmailOAuthClient } from './modules/integrations/gmail/gmail.clien
 import { createGmailCaptureConsumer } from './modules/integrations/gmail/gmail.consumer.js';
 import { createGmailService } from './modules/integrations/gmail/gmail.service.js';
 import { createGmailSyncService } from './modules/integrations/gmail/gmail.sync.js';
-import { createPubsubTokenVerifier, requirePubsubAuth } from './modules/integrations/gmail/pubsub.auth.js';
+import {
+  createPubsubTokenVerifier,
+  requirePubsubAuth,
+} from './modules/integrations/gmail/pubsub.auth.js';
 import { createGmailController } from './modules/integrations/gmail/gmail.controller.js';
 import { createGmailRouter } from './modules/integrations/gmail/gmail.routes.js';
 import { createJobService } from './jobs/job.service.js';
@@ -59,6 +62,7 @@ import { requireSchedulerSignature } from './jobs/tick.auth.js';
 import { createHealthController } from './observability/health.controller.js';
 import { createHealthRouter } from './observability/health.routes.js';
 import { createSecretBox } from './shared/crypto.js';
+import { purgeExpiredOperationalState } from './shared/retention.js';
 import { createLogger } from './shared/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -76,6 +80,7 @@ export function createApp({
   verifyPubsubToken = null,
   gmailMessageConsumer = undefined,
   getSchedulerUserIds = null,
+  schedulerHeartbeatKey = 'primary',
 } = {}) {
   if (!env) {
     throw new Error('createApp requires an env configuration object');
@@ -152,6 +157,19 @@ export function createApp({
     const jobHandlers = {};
     const preTickHooks = [];
 
+    // Runtime retention also runs when Gmail is disabled; test ticks remain scoped to their fixture owners.
+    preTickHooks.push(async ({ now, userIds }) => {
+      if (Array.isArray(userIds)) {
+        for (const userId of userIds) {
+          await purgeExpiredOperationalState(db, { now, userId });
+        }
+      } else {
+        await purgeExpiredOperationalState(db, { now });
+      }
+
+      return {};
+    });
+
     let gmailService = null;
     let gmailSyncService = null;
 
@@ -161,11 +179,13 @@ export function createApp({
         keyVersion: env.TOKEN_KEY_VERSION,
       });
       const resolvedGmailClient = gmailClient || createGmailOAuthClient();
-      const messageConsumer = gmailMessageConsumer || createGmailCaptureConsumer({
-        db,
-        recognitionService,
-        conversationService,
-      });
+      const messageConsumer =
+        gmailMessageConsumer ||
+        createGmailCaptureConsumer({
+          db,
+          recognitionService,
+          conversationService,
+        });
 
       gmailService = createGmailService({
         db,
@@ -193,6 +213,7 @@ export function createApp({
       handlers: jobHandlers,
       preTickHooks,
       getScopeUserIds: getSchedulerUserIds,
+      heartbeatKey: schedulerHeartbeatKey,
       logger,
     });
     app.locals.releaseSchedulerLeases = schedulerService.releaseActiveLeases;
@@ -202,79 +223,118 @@ export function createApp({
       revokeProviderTokens: gmailService ? gmailService.revokeEncryptedTokenForDeletion : null,
     });
 
-    app.use('/api/v1', createCaptureRouter({
-      ...guards,
-      controller: createCaptureController({ captureService }),
-    }));
+    app.use(
+      '/api/v1',
+      createCaptureRouter({
+        ...guards,
+        controller: createCaptureController({ captureService }),
+      }),
+    );
 
-    app.use('/api/v1', createReviewRouter({
-      ...guards,
-      controller: createReviewController({ reviewService }),
-    }));
+    app.use(
+      '/api/v1',
+      createReviewRouter({
+        ...guards,
+        controller: createReviewController({ reviewService }),
+      }),
+    );
 
-    app.use('/api/v1', createAuditRouter({
-      ...guards,
-      controller: createAuditController({ auditService }),
-    }));
+    app.use(
+      '/api/v1',
+      createAuditRouter({
+        ...guards,
+        controller: createAuditController({ auditService }),
+      }),
+    );
 
-    app.use('/api/v1', createApplicationRouter({
-      ...guards,
-      controller: createApplicationController({ applicationService }),
-    }));
+    app.use(
+      '/api/v1',
+      createApplicationRouter({
+        ...guards,
+        controller: createApplicationController({ applicationService }),
+      }),
+    );
 
-    app.use('/api/v1', createContactRouter({
-      ...guards,
-      controller: createContactController({ contactService }),
-    }));
+    app.use(
+      '/api/v1',
+      createContactRouter({
+        ...guards,
+        controller: createContactController({ contactService }),
+      }),
+    );
 
-    app.use('/api/v1', createCoverageRouter({
-      ...guards,
-      controller: createCoverageController({ coverageService }),
-    }));
+    app.use(
+      '/api/v1',
+      createCoverageRouter({
+        ...guards,
+        controller: createCoverageController({ coverageService }),
+      }),
+    );
 
-    app.use('/api/v1', createTaskRouter({
-      ...guards,
-      controller: createTaskController({ taskService }),
-    }));
+    app.use(
+      '/api/v1',
+      createTaskRouter({
+        ...guards,
+        controller: createTaskController({ taskService }),
+      }),
+    );
 
-    app.use('/api/v1', createConversationRouter({
-      ...guards,
-      controller: createConversationController({ conversationService }),
-    }));
+    app.use(
+      '/api/v1',
+      createConversationRouter({
+        ...guards,
+        controller: createConversationController({ conversationService }),
+      }),
+    );
 
-    app.use('/api/v1', createRecognitionRouter({
-      ...guards,
-      controller: createRecognitionController({ recognitionService }),
-    }));
+    app.use(
+      '/api/v1',
+      createRecognitionRouter({
+        ...guards,
+        controller: createRecognitionController({ recognitionService }),
+      }),
+    );
 
-    app.use('/api/v1', createAccountRouter({
-      ...guards,
-      reauthLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 5),
-      controller: createAccountController({ accountService, isProduction: env.NODE_ENV === 'production' }),
-    }));
+    app.use(
+      '/api/v1',
+      createAccountRouter({
+        ...guards,
+        reauthLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 5),
+        controller: createAccountController({
+          accountService,
+          isProduction: env.NODE_ENV === 'production',
+        }),
+      }),
+    );
 
     if (gmailService) {
-      app.use('/api/v1', createGmailRouter({
-        ...guards,
-        authLimiter,
-        pubsubGuard: requirePubsubAuth({
-          env,
-          verifyPubsubToken: verifyPubsubToken || createPubsubTokenVerifier(),
+      app.use(
+        '/api/v1',
+        createGmailRouter({
+          ...guards,
+          authLimiter,
+          pubsubGuard: requirePubsubAuth({
+            env,
+            verifyPubsubToken: verifyPubsubToken || createPubsubTokenVerifier(),
+          }),
+          controller: createGmailController({
+            gmailService,
+            gmailSyncService,
+            appOrigin: env.APP_ORIGIN,
+          }),
         }),
-        controller: createGmailController({
-          gmailService,
-          gmailSyncService,
-          appOrigin: env.APP_ORIGIN,
-        }),
-      }));
+      );
     }
 
     if (env.SCHEDULER_ENABLED) {
-      app.use('/api/v1', createSchedulerRouter({
-        tickLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 30),
-        schedulerAuthGuard: requireSchedulerSignature({ db, env }),
-        controller: createSchedulerController({ schedulerService }),
-      }));
+      app.use(
+        '/api/v1',
+        createSchedulerRouter({
+          tickLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 30),
+          schedulerAuthGuard: requireSchedulerSignature({ db, env }),
+          controller: createSchedulerController({ schedulerService }),
+        }),
+      );
     }
   }
 

@@ -8,6 +8,15 @@ import { prepareIdentity } from '../applications/application.service.js';
 import { inspectCandidate } from '../matching/matching.policy.js';
 import { resolveCompanyAlias } from '../matching/matching.service.js';
 import { assertNotSending } from '../tasks/task.service.js';
+import {
+  persistParsedRequests,
+  applyConversationEffects,
+  reconcileCaptureRequests,
+} from './conversation-request.service.js';
+import {
+  snapshotConversationState,
+  recordConversationChanges,
+} from './conversation-audit.service.js';
 
 const PARSER_KIND_TO_CORE = {
   APPLICATION_CONFIRMED: 'APPLICATION_CONFIRMED',
@@ -105,237 +114,8 @@ function buildTimingFromDateCandidate(dateCandidate, ownerTimezone) {
   };
 }
 
-/** Build the deterministic TaskType matching a typed ConversationRequest and parsed date precision. */
-function resolveTaskTypeForRequest(requestKind, dateCandidate) {
-  if (requestKind === 'ASSESSMENT_REQUIRED') {
-    if (!dateCandidate || dateCandidate.ambiguous) {
-      return 'CONFIRM_DETAILS';
-    }
-
-    return 'ASSESSMENT_DEADLINE';
-  }
-
-  if (requestKind === 'INTERVIEW_CONFIRMATION') {
-    if (!dateCandidate || dateCandidate.ambiguous) {
-      return 'CONFIRM_DETAILS';
-    }
-
-    return 'INTERVIEW';
-  }
-
-  return 'REPLY_REQUIRED';
-}
-
 /** Build conversation-thread coordination, open-request resolution, and Gmail-to-capture bridge. */
 export function createConversationService({ db, captureService }) {
-  /** Create causal open ConversationRequest entries and linked owner-scoped ActionTasks safely. */
-  async function persistParsedRequests(tx, {
-    userId,
-    conversationId,
-    applicationId,
-    originEventId,
-    parsed,
-    ownerTimezone,
-    now,
-  }) {
-    const requests = parsed.requestHints?.requests || [];
-
-    if (!requests.length) {
-      return [];
-    }
-
-    const created = [];
-    const dateCand = parsed.dateCandidate;
-    const promisedDate = parsed.requestHints?.promisedDate
-      ? new Date(`${parsed.requestHints.promisedDate}T00:00:00Z`)
-      : null;
-
-    for (const item of requests) {
-      const existing = await tx.conversationRequest.findUnique({
-        where: {
-          userId_conversationId_originEventId_requestKey: {
-            userId,
-            conversationId,
-            originEventId,
-            requestKey: item.requestKey,
-          },
-        },
-      });
-
-      if (existing) {
-        created.push(existing);
-        continue;
-      }
-
-      const actualDueAt = !dateCand?.ambiguous && dateCand?.resolvedInstant
-        ? new Date(dateCand.resolvedInstant)
-        : null;
-      const dueDate = !actualDueAt && !dateCand?.ambiguous && dateCand?.resolvedDate
-        ? new Date(`${dateCand.resolvedDate}T00:00:00Z`)
-        : null;
-      const timezone = dateCand?.timezone || ownerTimezone || 'Asia/Kolkata';
-
-      const reqRow = await tx.conversationRequest.create({
-        data: {
-          userId,
-          conversationId,
-          applicationId: applicationId || null,
-          requestKind: item.requestKind,
-          originEventId,
-          requestKey: item.requestKey,
-          state: 'OPEN',
-          actualDueAt,
-          dueDate,
-          promisedDate,
-          timezone,
-        },
-      });
-
-      const taskType = resolveTaskTypeForRequest(item.requestKind, dateCand);
-
-      await tx.actionTask.create({
-        data: {
-          userId,
-          applicationId: applicationId || null,
-          conversationRequestId: reqRow.id,
-          type: taskType,
-          logicalKey: `request:${reqRow.id}`,
-          title: item.title || item.requestKind.replaceAll('_', ' ').toLowerCase(),
-          dueAt: taskType === 'CONFIRM_DETAILS' ? null : actualDueAt,
-          dueDate: taskType === 'CONFIRM_DETAILS' ? null : dueDate,
-          timezone,
-          state: 'OPEN',
-          generation: 1,
-          originEventId,
-          policyKey: 'CONVERSATION_REQUEST_V1',
-        },
-      });
-
-      created.push(reqRow);
-    }
-
-    // Apply explicit promised update date deferral cleanly without altering actual due deadlines.
-    if (promisedDate && applicationId) {
-      const deferUntil = new Date(promisedDate.getTime() + 24 * 60 * 60 * 1000);
-      await tx.actionTask.updateMany({
-        where: {
-          userId,
-          applicationId,
-          state: 'OPEN',
-          type: { in: ['COLD_FOLLOWUP', 'PORTAL_CHECKIN'] },
-          OR: [{ remindAt: null }, { remindAt: { lt: deferUntil } }],
-        },
-        data: {
-          remindAt: deferUntil,
-          updatedAt: now,
-        },
-      });
-    }
-
-    return created;
-  }
-
-  /** Resolve only open ConversationRequests supported by outbound reply topics without closing sibling requests. */
-  async function resolveRequestsFromOutbound(tx, {
-    userId,
-    conversationId,
-    resolvedKeys = [],
-    resolutionEventId,
-    now,
-  }) {
-    if (!resolvedKeys.length) {
-      return 0;
-    }
-
-    const openRequests = await tx.conversationRequest.findMany({
-      where: {
-        userId,
-        conversationId,
-        state: 'OPEN',
-        requestKey: { in: resolvedKeys },
-      },
-      select: { id: true },
-    });
-
-    if (!openRequests.length) {
-      return 0;
-    }
-
-    const reqIds = openRequests.map((r) => r.id);
-
-    await tx.conversationRequest.updateMany({
-      where: { id: { in: reqIds }, userId, state: 'OPEN' },
-      data: {
-        state: 'RESOLVED',
-        resolutionEventId,
-        version: { increment: 1 },
-        updatedAt: now,
-      },
-    });
-
-    const linkedTasks = await tx.actionTask.findMany({
-      where: { userId, conversationRequestId: { in: reqIds }, state: 'OPEN' },
-      select: { id: true },
-    });
-
-    if (linkedTasks.length) {
-      const taskIds = linkedTasks.map((t) => t.id);
-
-      await assertNotSending(tx, userId, taskIds);
-      await tx.actionTask.updateMany({
-        where: { id: { in: taskIds }, userId, state: 'OPEN' },
-        data: {
-          state: 'DONE',
-          completedAt: now,
-          generation: { increment: 1 },
-          updatedAt: now,
-        },
-      });
-      await tx.notificationOutbox.updateMany({
-        where: { userId, taskId: { in: taskIds }, state: { in: ['QUEUED', 'FAILED'] } },
-        data: { state: 'CANCELLED' },
-      });
-    }
-
-    return reqIds.length;
-  }
-
-  /** Enforce contact opt-out and cancel superseded ordinary follow-up tasks when requested. */
-  async function applyNoFollowUpPolicy(tx, { userId, senderEmail, applicationId, now }) {
-    if (senderEmail) {
-      await tx.contact.updateMany({
-        where: { userId, email: senderEmail.toLowerCase() },
-        data: { noFollowUp: true, updatedAt: now },
-      });
-    }
-
-    if (applicationId) {
-      const tasks = await tx.actionTask.findMany({
-        where: {
-          userId,
-          applicationId,
-          state: 'OPEN',
-          type: { in: ['COLD_FOLLOWUP', 'PORTAL_CHECKIN', 'POST_INTERVIEW_FOLLOWUP'] },
-        },
-        select: { id: true },
-      });
-
-      if (tasks.length) {
-        const taskIds = tasks.map((t) => t.id);
-
-        await assertNotSending(tx, userId, taskIds);
-        await tx.actionTask.updateMany({
-          where: { id: { in: taskIds }, userId, state: 'OPEN' },
-          data: { state: 'CANCELLED', generation: { increment: 1 }, updatedAt: now },
-        });
-        await tx.notificationOutbox.updateMany({
-          where: { userId, taskId: { in: taskIds }, state: { in: ['QUEUED', 'FAILED'] } },
-          data: { state: 'CANCELLED' },
-        });
-      }
-    }
-  }
-
   /** Atomically bridge one parsed Gmail event through thread matching, capture ingestion, and request creation. */
   async function ingestParsedGmailMessage({
     userId,
@@ -372,7 +152,8 @@ export function createConversationService({ db, captureService }) {
         ? await tx.conversation.update({
             where: { id: existingConv.id },
             data: {
-              lastMessageAt: existingConv.lastMessageAt > occurredAt ? existingConv.lastMessageAt : occurredAt,
+              lastMessageAt:
+                existingConv.lastMessageAt > occurredAt ? existingConv.lastMessageAt : occurredAt,
               version: { increment: 1 },
             },
           })
@@ -389,7 +170,9 @@ export function createConversationService({ db, captureService }) {
       if (NON_ADVANCING_KINDS.has(parsed.eventKind)) {
         const sourceKey = `GMAIL:${connectionId}`;
         const existingReceipt = await tx.sourceReceipt.findUnique({
-          where: { userId_sourceKey_externalEventKey: { userId, sourceKey, externalEventKey: messageId } },
+          where: {
+            userId_sourceKey_externalEventKey: { userId, sourceKey, externalEventKey: messageId },
+          },
           select: { id: true },
         });
 
@@ -420,7 +203,15 @@ export function createConversationService({ db, captureService }) {
         forceReviewReasons.push('UNKNOWN_RELEVANT_SIGNAL');
       }
 
-      if (parsed.dateCandidate?.ambiguous && ['INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'ASSESSMENT_REQUESTED', 'OFFER_RECEIVED'].includes(coreKind)) {
+      if (
+        parsed.dateCandidate?.ambiguous &&
+        [
+          'INTERVIEW_INVITED',
+          'INTERVIEW_RESCHEDULED',
+          'ASSESSMENT_REQUESTED',
+          'OFFER_RECEIVED',
+        ].includes(coreKind)
+      ) {
         forceReviewReasons.push('AMBIGUOUS_DEADLINE_REQUIRES_CONFIRMATION');
       }
 
@@ -434,7 +225,11 @@ export function createConversationService({ db, captureService }) {
         userId,
         identity: prepareIdentity(parsed.fields || {}),
       });
-      const incoming = { ...incomingIdentity, kind: coreKind, occurredAt: occurredAt.toISOString() };
+      const incoming = {
+        ...incomingIdentity,
+        kind: coreKind,
+        occurredAt: occurredAt.toISOString(),
+      };
 
       let targetApplicationId = null;
       let targetApplicationVersion;
@@ -452,12 +247,19 @@ export function createConversationService({ db, captureService }) {
           forceReviewReasons.push('THREAD_ROLE_MISMATCH');
         }
       } else if (threadLinks.length > 1) {
-        const inspectedAll = threadLinks.map((link) => inspectCandidate(incoming, link.application));
+        const inspectedAll = threadLinks.map((link) =>
+          inspectCandidate(incoming, link.application),
+        );
         const compatible = inspectedAll.filter((cand) => cand.reasons.length === 0);
 
-        if (compatible.length === 1 && (incoming.roleKey || incoming.jobUrlKey || incoming.externalJobId)) {
+        if (
+          compatible.length === 1 &&
+          (incoming.roleKey || incoming.jobUrlKey || incoming.externalJobId)
+        ) {
           targetApplicationId = compatible[0].applicationId;
-          const matchedApp = threadLinks.find((l) => l.applicationId === targetApplicationId)?.application;
+          const matchedApp = threadLinks.find(
+            (l) => l.applicationId === targetApplicationId,
+          )?.application;
           targetApplicationVersion = matchedApp?.version;
         } else {
           extraCandidates.push(...inspectedAll);
@@ -500,7 +302,12 @@ export function createConversationService({ db, captureService }) {
 
       const evidence = buildEvidenceEnvelope(parsed, coreKind);
 
-      if (targetApplicationId && threadLinks.length === 1 && forceReviewReasons.length === 0 && parsed.ruleState === 'ACTIVE') {
+      if (
+        targetApplicationId &&
+        threadLinks.length === 1 &&
+        forceReviewReasons.length === 0 &&
+        parsed.ruleState === 'ACTIVE'
+      ) {
         evidence.type = 'KNOWN_THREAD';
       }
 
@@ -521,6 +328,20 @@ export function createConversationService({ db, captureService }) {
         ...(targetTaskId ? { targetTaskId, expectedTaskGeneration } : {}),
       };
 
+      const effects = {
+        conversationId: conversation.id,
+        isSent: Boolean(parsed.isSent),
+        resolvedKeys: parsed.requestHints?.resolvedKeys || [],
+        noFollowUpRequested: Boolean(parsed.requestHints?.noFollowUpRequested),
+        senderEmail: parsed.senderEmail || null,
+        promisedDate: parsed.requestHints?.promisedDate || null,
+      };
+      let beforeConversation = await snapshotConversationState(tx, {
+        userId,
+        applicationId: targetApplicationId,
+        effects,
+        targetTaskId,
+      });
       const captureRes = await captureService.ingestInternal({
         userId,
         envelope,
@@ -532,10 +353,32 @@ export function createConversationService({ db, captureService }) {
         tx,
       });
 
+      if (captureRes.duplicate) {
+        return {
+          disposition: captureRes.state,
+          conversationId: conversation.id,
+          captureResult: captureRes,
+          captured: false,
+        };
+      }
+
+      if (captureRes.state === 'COMMITTED' && !targetApplicationId) {
+        beforeConversation = await snapshotConversationState(tx, {
+          userId,
+          captureId: captureRes.captureEventId,
+          applicationId: captureRes.applicationId,
+          effects,
+        });
+      }
+
       // Attach thread association when committed to a concrete application.
       if (captureRes.state === 'COMMITTED' && captureRes.applicationId) {
         const eventRow = await tx.applicationEvent.findFirst({
-          where: { userId, captureEventId: captureRes.captureEventId, applicationId: captureRes.applicationId },
+          where: {
+            userId,
+            captureEventId: captureRes.captureEventId,
+            applicationId: captureRes.applicationId,
+          },
           select: { id: true },
         });
 
@@ -563,29 +406,45 @@ export function createConversationService({ db, captureService }) {
       await persistParsedRequests(tx, {
         userId,
         conversationId: conversation.id,
-        applicationId: captureRes.applicationId || targetApplicationId || null,
+        applicationId: captureRes.applicationId || null,
         originEventId: captureRes.captureEventId,
         parsed,
         ownerTimezone: owner.timezone,
         now,
+        confirmed: captureRes.state === 'COMMITTED',
       });
 
-      if (parsed.isSent && parsed.requestHints?.resolvedKeys?.length) {
-        await resolveRequestsFromOutbound(tx, {
+      const capture = await tx.captureEvent.findFirst({
+        where: { id: captureRes.captureEventId, userId },
+      });
+      await tx.captureEvent.update({
+        where: { id: capture.id },
+        data: {
+          normalizedFields: {
+            ...capture.normalizedFields,
+            gmailEffects: effects,
+            gmailDateCandidate: parsed.dateCandidate || null,
+          },
+        },
+      });
+
+      if (captureRes.state === 'COMMITTED') {
+        await applyConversationEffects(tx, {
           userId,
-          conversationId: conversation.id,
-          resolvedKeys: parsed.requestHints.resolvedKeys,
-          resolutionEventId: captureRes.captureEventId,
+          applicationId: captureRes.applicationId,
+          captureId: capture.id,
+          effects,
+          occurredAt,
           now,
         });
-      }
-
-      if (parsed.requestHints?.noFollowUpRequested) {
-        await applyNoFollowUpPolicy(tx, {
+        await recordConversationChanges(tx, {
           userId,
-          senderEmail: parsed.senderEmail,
-          applicationId: captureRes.applicationId || targetApplicationId || null,
-          now,
+          auditId: captureRes.auditId,
+          before: beforeConversation,
+          captureId: capture.id,
+          applicationId: captureRes.applicationId,
+          effects,
+          targetTaskId,
         });
       }
 
@@ -603,7 +462,18 @@ export function createConversationService({ db, captureService }) {
     const where = {
       userId,
       ...(query.state ? { state: query.state } : {}),
-      ...(query.applicationId ? { applicationId: query.applicationId } : {}),
+      ...(query.applicationId
+        ? {
+            AND: [
+              {
+                OR: [
+                  { applicationId: query.applicationId },
+                  ...(query.conversationId ? [{ applicationId: null }] : []),
+                ],
+              },
+            ],
+          }
+        : {}),
       ...(query.conversationId ? { conversationId: query.conversationId } : {}),
       ...cursorCondition(query.cursor),
     };
@@ -697,8 +567,52 @@ export function createConversationService({ db, captureService }) {
     });
   }
 
-  /** Return owner-scoped thread associations and request metadata for one application. */
-  async function listApplicationConversations({ userId, applicationId }) {
+  /** Confirm one owned request deadline without resolving it or changing its application stage. */
+  async function confirmRequestTiming({ userId, id, expectedVersion, timing }) {
+    return withOwnerTransaction(db, userId, async (tx) => {
+      const current = await tx.conversationRequest.findFirst({ where: { id, userId } });
+      assertOwned(current, 'Conversation request not found');
+
+      if (current.state !== 'OPEN' || current.version !== expectedVersion) {
+        throw new ConflictError('Conversation request has changed');
+      }
+
+      const capture = await tx.captureEvent.findFirst({
+        where: { id: current.originEventId, userId, state: 'COMMITTED' },
+      });
+
+      if (!capture || !current.applicationId) {
+        throw new ConflictError('Confirm this request in Review before changing its deadline');
+      }
+
+      const now = new Date();
+      await reconcileCaptureRequests(tx, {
+        userId,
+        captureId: capture.id,
+        requestId: id,
+        applicationId: current.applicationId,
+        envelope: { fields: { requestManaged: true }, timing },
+        now,
+      });
+      const updated = await tx.conversationRequest.findUnique({ where: { id } });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          entityType: 'CONVERSATION_REQUEST',
+          entityId: id,
+          action: 'REQUEST_TIMING_CONFIRMED',
+          beforeDiff: publicRequest(current),
+          afterDiff: publicRequest(updated),
+          expectedVersion: updated.version,
+        },
+      });
+
+      return { request: publicRequest(updated) };
+    });
+  }
+
+  /** Page the conversations and their bounded initial request previews for one owned application. */
+  async function listApplicationConversations({ userId, applicationId, query = { limit: 25 } }) {
     const application = await db.prisma.application.findFirst({
       where: { id: applicationId, userId },
       select: { id: true },
@@ -706,34 +620,43 @@ export function createConversationService({ db, captureService }) {
 
     assertOwned(application, 'Application not found');
 
-    const links = await db.prisma.applicationThread.findMany({
-      where: { userId, applicationId },
+    const rows = await db.prisma.conversation.findMany({
+      where: {
+        userId,
+        applicationThreads: { some: { userId, applicationId } },
+        ...cursorCondition(query.cursor),
+      },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: query.limit + 1,
       include: {
-        conversation: {
-          select: {
-            id: true,
-            connectionId: true,
-            externalThreadId: true,
-            lastMessageAt: true,
-            requests: {
-              orderBy: [{ createdAt: 'desc' }],
-            },
-          },
+        applicationThreads: {
+          where: { userId, applicationId },
+          select: { associationState: true },
+        },
+        requests: {
+          where: { userId, OR: [{ applicationId }, { applicationId: null }] },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 26,
         },
       },
     });
+    const page = pageResult(rows, query.limit);
 
     return {
-      conversations: links.map((link) => ({
-        conversationId: link.conversation.id,
-        connectionId: link.conversation.connectionId,
-        externalThreadId: link.conversation.externalThreadId,
-        associationState: link.associationState,
-        lastMessageAt: link.conversation.lastMessageAt.toISOString(),
-        requests: link.conversation.requests
-          .filter((req) => req.applicationId === null || req.applicationId === applicationId)
-          .map(publicRequest),
-      })),
+      conversations: page.items.map((conversation) => {
+        const requests = pageResult(conversation.requests, 25);
+
+        return {
+          conversationId: conversation.id,
+          connectionId: conversation.connectionId,
+          externalThreadId: conversation.externalThreadId,
+          associationState: conversation.applicationThreads[0].associationState,
+          lastMessageAt: conversation.lastMessageAt.toISOString(),
+          requests: requests.items.map(publicRequest),
+          requestsNextCursor: requests.nextCursor,
+        };
+      }),
+      nextCursor: page.nextCursor,
     };
   }
 
@@ -741,6 +664,7 @@ export function createConversationService({ db, captureService }) {
     ingestParsedGmailMessage,
     listRequests,
     resolveRequest,
+    confirmRequestTiming,
     listApplicationConversations,
   };
 }

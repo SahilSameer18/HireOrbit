@@ -1,19 +1,43 @@
 const MONTHS = {
-  jan: 1, january: 1,
-  feb: 2, february: 2,
-  mar: 3, march: 3,
-  apr: 4, april: 4,
+  jan: 1,
+  january: 1,
+  feb: 2,
+  february: 2,
+  mar: 3,
+  march: 3,
+  apr: 4,
+  april: 4,
   may: 5,
-  jun: 6, june: 6,
-  jul: 7, july: 7,
-  aug: 8, august: 8,
-  sep: 9, sept: 9, september: 9,
-  oct: 10, october: 10,
-  nov: 11, november: 11,
-  dec: 12, december: 12,
+  jun: 6,
+  june: 6,
+  jul: 7,
+  july: 7,
+  aug: 8,
+  august: 8,
+  sep: 9,
+  sept: 9,
+  september: 9,
+  oct: 10,
+  october: 10,
+  nov: 11,
+  november: 11,
+  dec: 12,
+  december: 12,
 };
 
-const AMBIGUOUS_TZ_ABBR = new Set(['IST', 'CST', 'EST', 'PST', 'MST', 'EDT', 'CDT', 'PDT', 'BST', 'AST', 'SST']);
+const AMBIGUOUS_TZ_ABBR = new Set([
+  'IST',
+  'CST',
+  'EST',
+  'PST',
+  'MST',
+  'EDT',
+  'CDT',
+  'PDT',
+  'BST',
+  'AST',
+  'SST',
+]);
 
 /**
  * Format validated numeric year, month, and day as canonical YYYY-MM-DD.
@@ -40,6 +64,10 @@ function parseClockTime(hourRaw, minuteRaw = '0', meridiem = '') {
   }
 
   const mer = String(meridiem || '').toUpperCase();
+
+  if (mer && (hour < 1 || hour > 12)) {
+    return null;
+  }
 
   if (mer === 'PM' && hour < 12) {
     hour += 12;
@@ -71,23 +99,54 @@ function resolveIanaDateTime({ year, month, day, hour, minute, timeZone }) {
     });
 
     const guess = Date.UTC(year, month - 1, day, hour, minute, 0);
-    const parts = Object.fromEntries(formatter.formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
-    const formattedHour = parts.hour === '24' ? 0 : Number(parts.hour);
-    const represented = Date.UTC(
-      Number(parts.year),
-      Number(parts.month) - 1,
-      Number(parts.day),
-      formattedHour,
-      Number(parts.minute),
-      Number(parts.second),
-    );
-    const offsetMs = represented - guess;
-    const corrected = new Date(guess - offsetMs);
+    const candidates = new Set();
 
-    return Number.isNaN(corrected.getTime()) ? null : corrected.toISOString();
+    // Offsets on both sides of a transition expose nonexistent and duplicated wall-clock times.
+    for (const delta of [-36, 0, 36]) {
+      const probe = guess + delta * 60 * 60 * 1000;
+      const parts = Object.fromEntries(
+        formatter.formatToParts(new Date(probe)).map((p) => [p.type, p.value]),
+      );
+      const represented = Date.UTC(
+        Number(parts.year),
+        Number(parts.month) - 1,
+        Number(parts.day),
+        Number(parts.hour) % 24,
+        Number(parts.minute),
+        Number(parts.second),
+      );
+      const candidate = guess - (represented - probe);
+      const roundTrip = Object.fromEntries(
+        formatter.formatToParts(new Date(candidate)).map((p) => [p.type, p.value]),
+      );
+
+      if (
+        Number(roundTrip.year) === year &&
+        Number(roundTrip.month) === month &&
+        Number(roundTrip.day) === day &&
+        Number(roundTrip.hour) % 24 === hour &&
+        Number(roundTrip.minute) === minute
+      ) {
+        candidates.add(new Date(candidate).toISOString());
+      }
+    }
+
+    return candidates.size === 1 ? [...candidates][0] : null;
   } catch {
     return null;
   }
+}
+
+/** Keep rejected or competing date evidence visible for confirmation without inventing a deadline. */
+function ambiguousCandidate(reason, timezone) {
+  return {
+    precision: 'AMBIGUOUS_DATETIME',
+    ambiguous: true,
+    resolvedInstant: null,
+    resolvedDate: null,
+    timezone,
+    ambiguityReason: reason,
+  };
 }
 
 /**
@@ -97,7 +156,10 @@ function sanitizeTextForDateScan(text = '') {
   return text
     .replace(/https?:\/\/\S+/gi, ' ')
     .replace(/\b(?:v|version)\s*\d+(?:\.\d+){1,3}\b/gi, ' ')
-    .replace(/\b(?:monday|mon|tuesday|tue|wednesday|wed|thursday|thu)\s*(?:to|through|-|–)\s*(?:friday|fri|saturday|sat)\b/gi, ' ');
+    .replace(
+      /\b(?:monday|mon|tuesday|tue|wednesday|wed|thursday|thu)\s*(?:to|through|-|–)\s*(?:friday|fri|saturday|sat)\b/gi,
+      ' ',
+    );
 }
 
 /**
@@ -110,13 +172,44 @@ export function extractDateCandidate(text = '', { defaultTimezone = 'Asia/Kolkat
     return null;
   }
 
+  const dateTokens =
+    cleaned.match(
+      /\b\d{4}-\d{2}-\d{2}(?=T|\b)|\b\d{1,2}\s+(?:jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\s+\d{4}\b|\b(?:jan\w*|feb\w*|mar\w*|apr\w*|may|jun\w*|jul\w*|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\s+\d{1,2}(?:st|nd|rd|th)?,?\s+\d{4}\b/gi,
+    ) || [];
+
+  if (new Set(dateTokens.map((token) => token.toLowerCase())).size > 1) {
+    return ambiguousCandidate('MULTIPLE_DATES', defaultTimezone);
+  }
+
   // 1. Explicit ISO 8601 instant with numeric offset or Z.
-  const isoInstantMatch = /\b(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:?\d{2})\b/i.exec(cleaned);
+  const isoInstantMatch =
+    /\b(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2})(?::(\d{2}))?(Z|[+-]\d{2}:?\d{2})\b/i.exec(cleaned);
 
   if (isoInstantMatch) {
-    const parsed = new Date(isoInstantMatch[0]);
+    const instants =
+      cleaned.match(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(?::?\d{2})?(?:Z|[+-]\d{2}:?\d{2})\b/gi) || [];
 
-    if (!Number.isNaN(parsed.getTime())) {
+    if (new Set(instants).size > 1) {
+      return ambiguousCandidate('MULTIPLE_TIMES', defaultTimezone);
+    }
+    const parsed = new Date(isoInstantMatch[0]);
+    const [year, month, day] = isoInstantMatch[1].split('-').map(Number);
+    const clock = parseClockTime(isoInstantMatch[2], isoInstantMatch[3]);
+
+    const zone = isoInstantMatch[5].replace(':', '');
+    const offsetHour = zone.toUpperCase() === 'Z' ? 0 : Number(zone.slice(1, 3));
+    const offsetMinute = zone.toUpperCase() === 'Z' ? 0 : Number(zone.slice(3, 5));
+
+    if (offsetHour > 14 || offsetMinute > 59 || (offsetHour === 14 && offsetMinute !== 0)) {
+      return ambiguousCandidate('INVALID_TIMEZONE_OFFSET', defaultTimezone);
+    }
+
+    if (
+      formatCalendarDate(year, month, day) &&
+      clock &&
+      Number(isoInstantMatch[4] || 0) <= 59 &&
+      !Number.isNaN(parsed.getTime())
+    ) {
       return {
         precision: 'EXACT_DATETIME',
         ambiguous: false,
@@ -126,11 +219,19 @@ export function extractDateCandidate(text = '', { defaultTimezone = 'Asia/Kolkat
         ambiguityReason: null,
       };
     }
+
+    return ambiguousCandidate('INVALID_DATETIME', defaultTimezone);
   }
 
   // 2. Named month date (e.g. "Dec 20, 2026" or "20 December 2026") optionally paired with time + timezone.
-  const dmyMatch = /\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{4})\b/i.exec(cleaned);
-  const mdyMatch = /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,)?\s+(\d{4})\b/i.exec(cleaned);
+  const dmyMatch =
+    /\b(\d{1,2})\s+(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{4})\b/i.exec(
+      cleaned,
+    );
+  const mdyMatch =
+    /\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\s+(\d{1,2})(?:st|nd|rd|th)?(?:,)?\s+(\d{4})\b/i.exec(
+      cleaned,
+    );
   const isoDateMatch = /\b(\d{4})-(\d{2})-(\d{2})\b/.exec(cleaned);
 
   let calendarDate = null;
@@ -156,11 +257,29 @@ export function extractDateCandidate(text = '', { defaultTimezone = 'Asia/Kolkat
     dateParts = { year, month, day };
   }
 
-  const timeWithZoneMatch = /\b(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\s*(?:\(?([A-Za-z_]+\/[A-Za-z_]+|UTC|(?:GMT)?[+-]\d{1,2}(?::\d{2})?|GMT|[A-Z]{2,4})\)?)?/i.exec(cleaned);
+  const timeWithZoneMatch =
+    /\b(\d{1,2})(?::(\d{2}))?\s*(AM|PM)\s*(?:\(?([A-Za-z_]+(?:\/[A-Za-z_]+)+|(?:UTC|GMT)?[+-]\d{1,2}(?::?\d{2})?|UTC|GMT|[A-Z]{2,4})\)?)?/i.exec(
+      cleaned,
+    );
   const militaryTimeMatch = !timeWithZoneMatch
-    ? /\b([01]?\d|2[0-3]):([0-5]\d)\s*(UTC|(?:GMT)?[+-]\d{1,2}(?::\d{2})?|GMT|[A-Za-z_]+\/[A-Za-z_]+|[A-Z]{2,4})?\b/.exec(cleaned)
+    ? /\b([01]?\d|2[0-3]):([0-5]\d)\s*((?:UTC|GMT)?[+-]\d{1,2}(?::?\d{2})?|UTC|GMT|[A-Za-z_]+(?:\/[A-Za-z_]+)+|[A-Z]{2,4})?\b/.exec(
+        cleaned,
+      )
     : null;
   const matchedTime = timeWithZoneMatch || militaryTimeMatch;
+  const dateMatch = dmyMatch || mdyMatch || isoDateMatch;
+
+  if (dateMatch && !calendarDate) {
+    return ambiguousCandidate('INVALID_CALENDAR_DATE', defaultTimezone);
+  }
+
+  const clockText = cleaned.replace(/(?:UTC|GMT)?[+-]\d{1,2}:\d{2}\b/gi, '');
+  const clockTokens =
+    clockText.match(/\b\d{1,2}(?::?\d{2})?\s*(?:AM|PM)\b|\b\d{1,2}:\d{2}\b/gi) || [];
+
+  if (new Set(clockTokens.map((token) => token.toUpperCase().replace(/\s/g, ''))).size > 1) {
+    return ambiguousCandidate('MULTIPLE_TIMES', defaultTimezone);
+  }
 
   if (calendarDate && dateParts && matchedTime) {
     const clock = timeWithZoneMatch
@@ -168,17 +287,53 @@ export function extractDateCandidate(text = '', { defaultTimezone = 'Asia/Kolkat
       : parseClockTime(matchedTime[1], matchedTime[2], '');
     const zoneToken = timeWithZoneMatch ? matchedTime[4] : matchedTime[3];
 
+    const left = Math.min(
+      dateMatch.index + dateMatch[0].length,
+      matchedTime.index + matchedTime[0].length,
+    );
+    const right = Math.max(dateMatch.index, matchedTime.index);
+
+    if (/[.!?;\n]/.test(cleaned.slice(left, right)) || right - left > 100) {
+      return ambiguousCandidate('UNRELATED_DATE_AND_TIME', defaultTimezone);
+    }
+
+    if (!clock) {
+      return ambiguousCandidate('INVALID_CLOCK_TIME', defaultTimezone);
+    }
+
     if (clock) {
       const candidateTime = `${String(clock.hour).padStart(2, '0')}:${String(clock.minute).padStart(2, '0')}`;
 
-      if (zoneToken && (zoneToken.toUpperCase() === 'UTC' || /^(?:GMT)?(?:[+-]\d{1,2}(?::\d{2})?)?$/i.test(zoneToken))) {
+      if (
+        zoneToken &&
+        (zoneToken.toUpperCase() === 'UTC' ||
+          /^(?:UTC|GMT)?(?:[+-]\d{1,2}(?::?\d{2})?)?$/i.test(zoneToken))
+      ) {
         const tzUpper = zoneToken.toUpperCase();
-        const offsetMatch = /^(?:GMT)?([+-])(\d{1,2})(?::(\d{2}))?$/.exec(tzUpper);
+        const offsetMatch = /^(?:UTC|GMT)?([+-])(\d{1,2})(?::?(\d{2}))?$/.exec(tzUpper);
         const offsetMinutes = offsetMatch
-          ? (offsetMatch[1] === '+' ? 1 : -1) * (Number(offsetMatch[2]) * 60 + Number(offsetMatch[3] || 0))
+          ? (offsetMatch[1] === '+' ? 1 : -1) *
+            (Number(offsetMatch[2]) * 60 + Number(offsetMatch[3] || 0))
           : 0;
+
+        if (
+          offsetMatch &&
+          (Number(offsetMatch[2]) > 14 ||
+            Number(offsetMatch[3] || 0) > 59 ||
+            (Number(offsetMatch[2]) === 14 && Number(offsetMatch[3] || 0) !== 0))
+        ) {
+          return ambiguousCandidate('INVALID_TIMEZONE_OFFSET', defaultTimezone);
+        }
         const instant = new Date(
-          Date.UTC(dateParts.year, dateParts.month - 1, dateParts.day, clock.hour, clock.minute, 0) - offsetMinutes * 60_000,
+          Date.UTC(
+            dateParts.year,
+            dateParts.month - 1,
+            dateParts.day,
+            clock.hour,
+            clock.minute,
+            0,
+          ) -
+            offsetMinutes * 60_000,
         );
 
         return {
@@ -209,12 +364,15 @@ export function extractDateCandidate(text = '', { defaultTimezone = 'Asia/Kolkat
             ambiguityReason: null,
           };
         }
+
+        return ambiguousCandidate('AMBIGUOUS_OR_INVALID_LOCAL_TIME', defaultTimezone);
       }
 
       // Flag ambiguous timezone abbreviations (e.g. IST/CST/EST/PST without offset) or missing timezone (§8.3).
-      const reason = zoneToken && AMBIGUOUS_TZ_ABBR.has(zoneToken.toUpperCase())
-        ? 'AMBIGUOUS_TIMEZONE_ABBREVIATION'
-        : 'TIMEZONE_MISSING';
+      const reason =
+        zoneToken && AMBIGUOUS_TZ_ABBR.has(zoneToken.toUpperCase())
+          ? 'AMBIGUOUS_TIMEZONE_ABBREVIATION'
+          : 'TIMEZONE_MISSING';
 
       return {
         precision: 'AMBIGUOUS_DATETIME',
@@ -255,7 +413,10 @@ export function extractDateCandidate(text = '', { defaultTimezone = 'Asia/Kolkat
     };
   }
 
-  const weekdayMatch = /\b(?:this|next|on|by)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(cleaned);
+  const weekdayMatch =
+    /\b(?:this|next|on|by)?\s*(monday|tuesday|wednesday|thursday|friday|saturday|sunday)\b/i.exec(
+      cleaned,
+    );
 
   if (weekdayMatch) {
     return {

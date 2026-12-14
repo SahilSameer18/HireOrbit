@@ -95,8 +95,14 @@ export function evaluateHoldoutFixtures(fixtures) {
       const kindMatches = !fixture.expectedDateKind || shadowResult.dateCandidate?.precision === fixture.expectedDateKind;
       const promiseMatches =
         !fixture.expectedPromisedDate || shadowResult.requestHints?.promisedDate === fixture.expectedPromisedDate;
+      const instantMatches = !Object.hasOwn(fixture, 'expectedResolvedInstant') ||
+        (shadowResult.dateCandidate?.resolvedInstant || null) === fixture.expectedResolvedInstant;
+      const calendarMatches = !Object.hasOwn(fixture, 'expectedResolvedDate') ||
+        (shadowResult.dateCandidate?.resolvedDate || null) === fixture.expectedResolvedDate;
+      const hasExactLabels = fixture.expectedDateKind !== 'EXACT_DATETIME' ||
+        (Object.hasOwn(fixture, 'expectedResolvedInstant') && Object.hasOwn(fixture, 'expectedResolvedDate'));
 
-      if (actualAmbiguous === fixture.expectedAmbiguousDate && kindMatches && promiseMatches) {
+      if (actualAmbiguous === fixture.expectedAmbiguousDate && kindMatches && promiseMatches && instantMatches && calendarMatches && hasExactLabels) {
         dateCorrect += 1;
       } else {
         failures.push(`${fixture.id}: date mismatch (ambiguous=${actualAmbiguous}, precision=${shadowResult.dateCandidate?.precision}, promised=${shadowResult.requestHints?.promisedDate})`);

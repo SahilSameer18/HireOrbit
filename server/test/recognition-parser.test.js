@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import test from 'node:test';
 import 'dotenv/config';
-import { extractPrimaryBody, extractTransientMail, stripQuotedReplyAndSignature } from '../src/modules/integrations/gmail/gmail.extractor.js';
+import {
+  extractPrimaryBody,
+  extractTransientMail,
+  stripQuotedReplyAndSignature,
+} from '../src/modules/integrations/gmail/gmail.extractor.js';
 import { extractDateCandidate } from '../src/modules/recognition/date-parser.js';
 import { parseGmailMessage } from '../src/modules/recognition/recognition.parser.js';
 import { createRecognitionService } from '../src/modules/recognition/recognition.service.js';
@@ -10,7 +14,9 @@ import { createDb } from '../src/shared/db.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 if (process.env.REQUIRE_DB_TESTS === '1' && !hasDb) {
-  throw new Error('REQUIRE_DB_TESTS=1 requires DATABASE_URL; integration tests must not be skipped');
+  throw new Error(
+    'REQUIRE_DB_TESTS=1 requires DATABASE_URL; integration tests must not be skipped',
+  );
 }
 
 function b64(text) {
@@ -40,7 +46,9 @@ test('extractPrimaryBody prefers text/plain, converts HTML fallback, and ignores
 
   const htmlOnly = {
     mimeType: 'text/html',
-    body: { data: b64('<style>.x{}</style><div>Hello<br/>Round 2 scheduled<script>evil()</script></div>') },
+    body: {
+      data: b64('<style>.x{}</style><div>Hello<br/>Round 2 scheduled<script>evil()</script></div>'),
+    },
   };
   const extractedHtml = extractPrimaryBody(htmlOnly);
   assert.match(extractedHtml, /Hello\nRound 2 scheduled/);
@@ -68,7 +76,9 @@ test('extractDateCandidate extracts exact instants, calendar dates, and flags am
   assert.equal(exactIso.ambiguous, false);
   assert.equal(exactIso.resolvedInstant, '2026-12-20T10:00:00.000Z');
 
-  const exactIana = extractDateCandidate('Technical round on Dec 20, 2026 at 11:00 AM (Asia/Kolkata).');
+  const exactIana = extractDateCandidate(
+    'Technical round on Dec 20, 2026 at 11:00 AM (Asia/Kolkata).',
+  );
   assert.equal(exactIana.precision, 'EXACT_DATETIME');
   assert.equal(exactIana.ambiguous, false);
   assert.equal(exactIana.resolvedInstant, '2026-12-20T05:30:00.000Z');
@@ -118,7 +128,11 @@ test('parseGmailMessage handles negative phrasings, OOO, bounces, Sent outreach/
             { name: 'Auto-Submitted', value: 'auto-replied' },
           ],
           mimeType: 'text/plain',
-          body: { data: b64('I am out of office until Monday. You can pick a time later at calendly.com/acme.') },
+          body: {
+            data: b64(
+              'I am out of office until Monday. You can pick a time later at calendly.com/acme.',
+            ),
+          },
         },
       },
       expectedKind: 'OUT_OF_OFFICE',
@@ -155,7 +169,11 @@ test('parseGmailMessage handles negative phrasings, OOO, bounces, Sent outreach/
             { name: 'Subject', value: 'Next step: interview invite' },
           ],
           mimeType: 'text/plain',
-          body: { data: b64('We are pleased to offer you an interview on 2026-12-21T16:00:00Z for Backend Engineer.') },
+          body: {
+            data: b64(
+              'We are pleased to offer you an interview on 2026-12-21T16:00:00Z for Backend Engineer.',
+            ),
+          },
         },
       },
       expectedKind: 'INTERVIEW_INVITED',
@@ -173,7 +191,9 @@ test('parseGmailMessage handles negative phrasings, OOO, bounces, Sent outreach/
             { name: 'Subject', value: 'Update on your application' },
           ],
           mimeType: 'text/plain',
-          body: { data: b64('After careful review, we will not schedule an interview at this time.') },
+          body: {
+            data: b64('After careful review, we will not schedule an interview at this time.'),
+          },
         },
       },
       expectedKind: 'REJECTED',
@@ -307,73 +327,78 @@ test('parseGmailMessage handles negative phrasings, OOO, bounces, Sent outreach/
   }
 });
 
-test('RecognitionService defaults new rules to SHADOW and enforces owner kill switches', { skip: !hasDb && 'DATABASE_URL not set' }, async (t) => {
-  const db = createDb({ connectionString: process.env.DATABASE_URL });
-  const recognitionService = createRecognitionService({ db });
-  const suffix = crypto.randomUUID().slice(0, 8);
-  const email = `test-2.4-${suffix}@example.test`;
-  let userId;
+test(
+  'RecognitionService defaults new rules to SHADOW and enforces owner kill switches',
+  { skip: !hasDb && 'DATABASE_URL not set' },
+  async (t) => {
+    const db = createDb({ connectionString: process.env.DATABASE_URL });
+    const recognitionService = createRecognitionService({ db });
+    const suffix = crypto.randomUUID().slice(0, 8);
+    const email = `test-2.4-${suffix}@example.test`;
+    let userId;
 
-  t.after(async () => {
-    await db.prisma.recognitionRule.deleteMany({ where: { ownerScope: userId || 'none' } });
-    if (userId) {
-      await db.prisma.user.deleteMany({ where: { id: userId } });
-    }
-    await db.close();
-  });
+    t.after(async () => {
+      await db.prisma.recognitionRule.deleteMany({ where: { ownerScope: userId || 'none' } });
+      if (userId) {
+        await db.prisma.user.deleteMany({ where: { id: userId } });
+      }
+      await db.close();
+    });
 
-  const user = await db.prisma.user.create({
-    data: { email, passwordHash: 'hash' },
-  });
-  userId = user.id;
+    const user = await db.prisma.user.create({
+      data: { email, passwordHash: 'hash' },
+    });
+    userId = user.id;
 
-  const rawConfirm = {
-    id: 'm-confirm',
-    threadId: 't-confirm',
-    labelIds: ['INBOX'],
-    payload: {
-      headers: [
-        { name: 'From', value: 'no-reply@ashbyhq.com' },
-        { name: 'Subject', value: 'Application received for Product Engineer at Acme' },
-      ],
-      mimeType: 'text/plain',
-      body: { data: b64('Thank you for applying to Acme for Role: Product Engineer.') },
-    },
-  };
+    const rawConfirm = {
+      id: 'm-confirm',
+      threadId: 't-confirm',
+      labelIds: ['INBOX'],
+      payload: {
+        headers: [
+          { name: 'From', value: 'no-reply@ashbyhq.com' },
+          { name: 'Subject', value: 'Application received for Product Engineer at Acme' },
+        ],
+        mimeType: 'text/plain',
+        body: { data: b64('Thank you for applying to Acme for Role: Product Engineer.') },
+      },
+    };
 
-  const mail = extractTransientMail(rawConfirm);
+    const mail = extractTransientMail(rawConfirm);
 
-  // Default state is SHADOW so autoCommitAllowed must be false.
-  const shadowResult = await recognitionService.evaluateMessage({ userId, mail });
-  assert.equal(shadowResult.eventKind, 'APPLICATION_CONFIRMED');
-  assert.equal(shadowResult.ruleState, 'SHADOW');
-  assert.equal(shadowResult.autoCommitAllowed, false);
+    // Default state is SHADOW so autoCommitAllowed must be false.
+    const shadowResult = await recognitionService.evaluateMessage({ userId, mail });
+    assert.equal(shadowResult.eventKind, 'APPLICATION_CONFIRMED');
+    assert.equal(shadowResult.ruleState, 'SHADOW');
+    assert.equal(shadowResult.autoCommitAllowed, false);
 
-  // Explicit ACTIVE promotion enables autoCommitAllowed; AutomationPreference kill switch disables immediately.
-  await db.prisma.recognitionRule.create({
-    data: {
-      ownerScope: userId,
-      ruleKey: 'application-confirmed-v1',
-      version: 1,
-      eventKind: 'APPLICATION_CONFIRMED',
-      validatedConfig: {},
-      state: 'ACTIVE',
-    },
-  });
+    // Explicit ACTIVE promotion enables autoCommitAllowed; AutomationPreference kill switch disables immediately.
+    await db.prisma.recognitionRule.create({
+      data: {
+        ownerScope: userId,
+        ruleKey: 'application-confirmed-v1',
+        version: 1,
+        eventKind: 'APPLICATION_CONFIRMED',
+        validatedConfig: {},
+        state: 'ACTIVE',
+        qualityGateRef: `synthetic-test:${suffix}:application-confirmed-v1:1`,
+      },
+    });
 
-  const activeResult = await recognitionService.evaluateMessage({ userId, mail });
-  assert.equal(activeResult.ruleState, 'ACTIVE');
-  assert.equal(activeResult.autoCommitAllowed, true);
+    const activeResult = await recognitionService.evaluateMessage({ userId, mail });
+    assert.equal(activeResult.ruleState, 'ACTIVE');
+    assert.equal(activeResult.autoCommitAllowed, true);
 
-  await db.prisma.automationPreference.create({
-    data: {
-      userId,
-      ruleKey: 'application-confirmed-v1',
-      enabled: false,
-    },
-  });
+    await db.prisma.automationPreference.create({
+      data: {
+        userId,
+        ruleKey: 'application-confirmed-v1',
+        enabled: false,
+      },
+    });
 
-  const killedResult = await recognitionService.evaluateMessage({ userId, mail });
-  assert.equal(killedResult.ruleState, 'DISABLED');
-  assert.equal(killedResult.autoCommitAllowed, false);
-});
+    const killedResult = await recognitionService.evaluateMessage({ userId, mail });
+    assert.equal(killedResult.ruleState, 'DISABLED');
+    assert.equal(killedResult.autoCommitAllowed, false);
+  },
+);

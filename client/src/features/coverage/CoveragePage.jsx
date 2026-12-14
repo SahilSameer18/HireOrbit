@@ -13,7 +13,8 @@ export function CoveragePage() {
   );
 
   return (
-    <>
+    <div className="coverage-content stack">
+      <GmailIntegrationPanel />
       <section className="panel">
         <div className="panel-header">
           <h2>Source coverage</h2>
@@ -23,36 +24,62 @@ export function CoveragePage() {
             <div>
               <strong>Automatic inbox coverage is not active yet.</strong>
               <p>
-                You can track applications manually or connect Gmail read-only below. Disconnected
+                You can track applications manually or connect Gmail read-only above. Disconnected
                 sources may contain activity HireOrbit cannot see.
               </p>
             </div>
           </div>
         )}
         <ResourceState resource={coverage}>
-          {coverage.data?.sources.map((source) => (
-            <article key={source.source} className="source-row">
-              <div>
-                <h3>{label(source.source)}</h3>
-                <p className="muted">{source.reason}</p>
-                <small>
-                  Last capture:{' '}
-                  {source.lastCaptureAt
-                    ? dateLabel(source.lastCaptureAt, user.timezone, true)
-                    : 'No capture recorded'}
-                </small>
-                <br />
-                <small>
-                  Last successful sync:{' '}
-                  {source.lastSuccessfulSyncAt
-                    ? dateLabel(source.lastSuccessfulSyncAt, user.timezone, true)
-                    : 'Not available'}
-                </small>
-              </div>
-              <Badge value={source.capability} />
-              <Badge value={source.health} />
-            </article>
-          ))}
+          {coverage.data?.sources
+            .filter((source) => ['MANUAL', 'QUICK_CAPTURE', 'GMAIL'].includes(source.source))
+            .map((source) => (
+              <article key={source.source} className="source-row coverage-source">
+                <div>
+                  <h3>{label(source.source)}</h3>
+                  <p className="muted">{source.reason}</p>
+                  <small>
+                    Last capture:{' '}
+                    {source.lastCaptureAt
+                      ? dateLabel(source.lastCaptureAt, user.timezone, true)
+                      : 'No capture recorded'}
+                  </small>
+                  {source.source === 'GMAIL' && (
+                    <>
+                      <br />
+                      <small>
+                        Last successful sync:{' '}
+                        {source.lastSuccessfulSyncAt
+                          ? dateLabel(source.lastSuccessfulSyncAt, user.timezone, true)
+                          : 'Not available'}
+                      </small>
+                    </>
+                  )}
+                </div>
+                <div className="actions">
+                  <Badge value={source.capability} />
+                  <Badge value={source.health} />
+                </div>
+              </article>
+            ))}
+          {coverage.data && (
+            <details className="integration-details mt-6">
+              <summary>
+                Other sources <span className="muted">Availability and limitations</span>
+              </summary>
+              {coverage.data.sources
+                .filter((source) => !['MANUAL', 'QUICK_CAPTURE', 'GMAIL'].includes(source.source))
+                .map((source) => (
+                  <article key={source.source} className="source-row coverage-source">
+                    <div>
+                      <h3>{label(source.source)}</h3>
+                      <p className="muted">{source.reason}</p>
+                    </div>
+                    <Badge value={source.capability} />
+                  </article>
+                ))}
+            </details>
+          )}
           {coverage.data && (
             <section className="mt-6">
               <h2>Known gaps</h2>
@@ -75,7 +102,6 @@ export function CoveragePage() {
           )}
         </ResourceState>
       </section>
-      <GmailIntegrationPanel />
-    </>
+    </div>
   );
 }

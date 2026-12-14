@@ -5,6 +5,14 @@ import { internalCaptureEnvelopeSchema } from '../capture/capture.validation.js'
 import { captureResult, setReceiptState } from '../capture/capture.service.js';
 import { TERMINAL_STAGES } from '../lifecycle/lifecycle.reducer.js';
 import { resolveCompanyAlias } from '../matching/matching.service.js';
+import {
+  reconcileCaptureRequests,
+  applyConversationEffects,
+} from '../conversations/conversation-request.service.js';
+import {
+  snapshotConversationState,
+  recordConversationChanges,
+} from '../conversations/conversation-audit.service.js';
 
 /** Build owner-scoped review queries and transactional exception resolution. */
 export function createReviewService({ db }) {
@@ -22,11 +30,19 @@ export function createReviewService({ db }) {
       where: { userId, state: 'PENDING' },
       orderBy: [{ priority: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
       take: limit + 1,
+      include: { captureEvent: { select: { normalizedFields: true } } },
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
     });
 
     return {
-      items: items.slice(0, limit),
+      items: items.slice(0, limit).map(({ captureEvent, ...item }) => ({
+        ...item,
+        proposedChanges: {
+          ...item.proposedChanges,
+          dateCandidate: captureEvent.normalizedFields.gmailDateCandidate || null,
+          requestEffects: captureEvent.normalizedFields.gmailEffects || null,
+        },
+      })),
       nextCursor: items.length > limit ? items[limit - 1].id : null,
     };
   }
@@ -80,8 +96,20 @@ export function createReviewService({ db }) {
 
       const capture = review.captureEvent;
       const original = capture.normalizedFields.envelope;
+      const conversationContext = {
+        userId,
+        captureId: capture.id,
+        applicationId: resolution.applicationId || null,
+        effects: capture.normalizedFields.gmailEffects,
+        targetTaskId: original.targetTaskId,
+      };
+      const beforeConversation =
+        capture.captureSource === 'GMAIL'
+          ? await snapshotConversationState(tx, conversationContext)
+          : null;
 
       if (resolution.decision === 'IGNORE') {
+        await reconcileCaptureRequests(tx, { userId, captureId: capture.id, ignore: true, now });
         await tx.captureEvent.update({ where: { id: capture.id }, data: { state: 'IGNORED' } });
         await setReceiptState(tx, userId, original, 'IGNORED');
 
@@ -96,16 +124,26 @@ export function createReviewService({ db }) {
             expectedVersion: review.version + 1,
           },
         });
+        await recordConversationChanges(tx, {
+          ...conversationContext,
+          auditId: audit.id,
+          before: beforeConversation,
+        });
 
         const acknowledgement = await captureResult(tx, userId, { ...capture, state: 'IGNORED' });
 
         return { ...acknowledgement, auditId: audit.id };
       }
 
+      const changedKind = resolution.kind && resolution.kind !== original.kind;
       const envelope = internalCaptureEnvelopeSchema.parse({
         ...original,
         kind: resolution.kind || original.kind,
-        fields: { ...original.fields, ...resolution.fields },
+        fields: {
+          ...original.fields,
+          ...resolution.fields,
+          ...(changedKind ? { requestManaged: false } : {}),
+        },
         timing: resolution.timing || original.timing,
       });
       const identity = await resolveCompanyAlias(tx, {
@@ -122,8 +160,13 @@ export function createReviewService({ db }) {
           throw new NotFoundError();
         }
 
-        if ((TERMINAL_STAGES.has(application.stage) || application.archivedAt) && !resolution.confirmReopen) {
-          throw new ConflictError('Confirm reopening this application before attaching new activity');
+        if (
+          (TERMINAL_STAGES.has(application.stage) || application.archivedAt) &&
+          !resolution.confirmReopen
+        ) {
+          throw new ConflictError(
+            'Confirm reopening this application before attaching new activity',
+          );
         }
       }
 
@@ -175,22 +218,39 @@ export function createReviewService({ db }) {
               evidenceEventId: eventRow?.id || null,
             },
           });
-
-          await tx.conversationRequest.updateMany({
-            where: {
-              userId,
-              conversationId: conversation.id,
-              originEventId: capture.id,
-              applicationId: null,
-            },
-            data: { applicationId: applied.applicationId },
-          });
         }
+      }
+
+      await reconcileCaptureRequests(tx, {
+        userId,
+        captureId: capture.id,
+        applicationId: applied.applicationId,
+        envelope,
+        now,
+      });
+
+      if (!changedKind) {
+        await applyConversationEffects(tx, {
+          userId,
+          applicationId: applied.applicationId,
+          captureId: capture.id,
+          effects: capture.normalizedFields.gmailEffects,
+          occurredAt: new Date(original.occurredAt),
+          now,
+        });
       }
 
       await tx.captureEvent.update({
         where: { id: capture.id },
-        data: { normalizedFields: { ...capture.normalizedFields, resolution: { envelope, identity } } },
+        data: {
+          normalizedFields: { ...capture.normalizedFields, resolution: { envelope, identity } },
+        },
+      });
+      await recordConversationChanges(tx, {
+        ...conversationContext,
+        applicationId: applied.applicationId,
+        auditId: applied.auditId,
+        before: beforeConversation,
       });
       await setReceiptState(tx, userId, original, 'COMMITTED');
 

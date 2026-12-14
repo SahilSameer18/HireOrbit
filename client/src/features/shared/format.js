@@ -101,6 +101,23 @@ export function localDateTime(value = new Date()) {
   return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 19);
 }
 
+/** Preserve exact deadline times and keep promised updates distinct from actual deadlines. */
+export function requestDeadlineLabel(item) {
+  if (item.actualDueAt) {
+    return `Due ${dateLabel(item.actualDueAt, item.timezone, true)}`;
+  }
+
+  if (item.dueDate) {
+    return `Due ${dateLabel(item.dueDate, item.timezone)}`;
+  }
+
+  if (item.promisedDate) {
+    return `Promised update ${dateLabel(item.promisedDate, item.timezone)}`;
+  }
+
+  return null;
+}
+
 /** Translate OAuth callback error codes into calm, plain explanations. */
 export function gmailErrorMessage(reason) {
   const messages = {

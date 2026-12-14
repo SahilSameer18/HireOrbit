@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { setTimeout as sleep } from 'node:timers/promises';
 
 export const GMAIL_READONLY_SCOPE = 'https://www.googleapis.com/auth/gmail.readonly';
 
@@ -8,7 +9,11 @@ const GOOGLE_REVOKE_ENDPOINT = 'https://oauth2.googleapis.com/revoke';
 const GMAIL_API_BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const GMAIL_PROFILE_ENDPOINT = `${GMAIL_API_BASE}/profile`;
 const DEFAULT_TIMEOUT_MS = 10_000;
-const QUOTA_ERROR_REASONS = new Set(['rateLimitExceeded', 'userRateLimitExceeded', 'quotaExceeded']);
+const QUOTA_ERROR_REASONS = new Set([
+  'rateLimitExceeded',
+  'userRateLimitExceeded',
+  'quotaExceeded',
+]);
 
 /**
  * Derive a PKCE S256 code challenge from a high-entropy verifier string.
@@ -23,7 +28,8 @@ export function buildPkceChallenge(codeVerifier) {
 export function parseGoogleApiError(rawText = '') {
   try {
     const parsed = JSON.parse(rawText);
-    const reason = parsed?.error?.errors?.[0]?.reason || parsed?.error?.status || parsed?.error || 'unknown';
+    const reason =
+      parsed?.error?.errors?.[0]?.reason || parsed?.error?.status || parsed?.error || 'unknown';
     return { reason: String(reason) };
   } catch {
     return { reason: 'unknown' };
@@ -35,7 +41,7 @@ export function parseGoogleApiError(rawText = '') {
  */
 export function computeGoogleBackoffMs(attempt, isQuota, randomFn = Math.random) {
   const base = isQuota ? 4000 : 1000;
-  const exponential = Math.min(32_000, base * (2 ** attempt));
+  const exponential = Math.min(32_000, base * 2 ** attempt);
   const jitter = Math.floor(randomFn() * 1000);
 
   return exponential + jitter;
@@ -46,7 +52,7 @@ export function computeGoogleBackoffMs(attempt, isQuota, randomFn = Math.random)
  */
 export function createGmailOAuthClient({
   fetchImpl = fetch,
-  sleepFn = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+  sleepFn = (ms, signal) => sleep(ms, undefined, { signal }),
   randomFn = Math.random,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxRetries = 3,
@@ -54,18 +60,28 @@ export function createGmailOAuthClient({
   let sharedCooldownUntil = 0;
 
   /** Execute an authenticated gmail.readonly GET/POST request with shared cooldown backoff. */
-  async function gmailRequest({ accessToken, pathAndQuery, method = 'GET', body = null, attempt = 0 }) {
+  async function gmailRequest({
+    accessToken,
+    pathAndQuery,
+    method = 'GET',
+    body = null,
+    attempt = 0,
+    signal,
+  }) {
+    signal?.throwIfAborted();
     const now = Date.now();
 
     if (sharedCooldownUntil > now) {
-      await sleepFn(sharedCooldownUntil - now);
+      await sleepFn(sharedCooldownUntil - now, signal);
     }
 
     const headers = { Authorization: `Bearer ${accessToken}` };
     const options = {
       method,
       headers,
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
     };
 
     if (body !== null) {
@@ -74,9 +90,10 @@ export function createGmailOAuthClient({
     }
 
     const response = await fetchImpl(`${GMAIL_API_BASE}/${pathAndQuery}`, options);
-    const rawText = typeof response.text === 'function'
-      ? await response.text()
-      : JSON.stringify(await response.json().catch(() => ({})));
+    const rawText =
+      typeof response.text === 'function'
+        ? await response.text()
+        : JSON.stringify(await response.json().catch(() => ({})));
 
     if (response.ok) {
       return rawText ? JSON.parse(rawText) : {};
@@ -95,14 +112,26 @@ export function createGmailOAuthClient({
     const retryable = response.status === 429 || response.status >= 500 || isQuota403;
 
     if (retryable && attempt < maxRetries) {
-      const waitMs = computeGoogleBackoffMs(attempt, isQuota403 || response.status === 429, randomFn);
+      const waitMs = computeGoogleBackoffMs(
+        attempt,
+        isQuota403 || response.status === 429,
+        randomFn,
+      );
       sharedCooldownUntil = Math.max(sharedCooldownUntil, Date.now() + waitMs);
-      await sleepFn(waitMs);
-      return gmailRequest({ accessToken, pathAndQuery, method, body, attempt: attempt + 1 });
+      await sleepFn(waitMs, signal);
+      return gmailRequest({
+        accessToken,
+        pathAndQuery,
+        method,
+        body,
+        attempt: attempt + 1,
+        signal,
+      });
     }
 
     const apiError = new Error(`Gmail API request failed (${response.status})`);
-    apiError.code = isQuota403 || response.status === 429 ? 'GMAIL_RATE_LIMITED' : 'GMAIL_API_ERROR';
+    apiError.code =
+      isQuota403 || response.status === 429 ? 'GMAIL_RATE_LIMITED' : 'GMAIL_API_ERROR';
     apiError.providerStatus = response.status;
     apiError.reason = reason;
     throw apiError;
@@ -127,7 +156,7 @@ export function createGmailOAuthClient({
   }
 
   /** Exchange a single-use authorization code and PKCE verifier for OAuth tokens outside DB locks. */
-  async function exchangeCode({ clientId, clientSecret, redirectUri, code, codeVerifier }) {
+  async function exchangeCode({ clientId, clientSecret, redirectUri, code, codeVerifier, signal }) {
     const body = new URLSearchParams({
       client_id: clientId,
       client_secret: clientSecret,
@@ -141,28 +170,34 @@ export function createGmailOAuthClient({
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
     });
 
     const payload = await response.json().catch(() => ({}));
 
     if (!response.ok || !payload.access_token) {
       const error = new Error('Google OAuth token exchange failed');
-      error.code = payload.error === 'invalid_grant' ? 'OAUTH_CODE_INVALID' : 'OAUTH_EXCHANGE_FAILED';
+      error.code =
+        payload.error === 'invalid_grant' ? 'OAUTH_CODE_INVALID' : 'OAUTH_EXCHANGE_FAILED';
       error.providerStatus = response.status;
       throw error;
     }
 
     return {
       accessToken: payload.access_token,
-      refreshToken: typeof payload.refresh_token === 'string' && payload.refresh_token ? payload.refresh_token : null,
+      refreshToken:
+        typeof payload.refresh_token === 'string' && payload.refresh_token
+          ? payload.refresh_token
+          : null,
       expiresIn: Number.isFinite(Number(payload.expires_in)) ? Number(payload.expires_in) : null,
       scope: typeof payload.scope === 'string' ? payload.scope : '',
     };
   }
 
   /** Refresh a short-lived Gmail access token using a decrypted refresh token outside DB locks. */
-  async function refreshAccessToken({ clientId, clientSecret, refreshToken }) {
+  async function refreshAccessToken({ clientId, clientSecret, refreshToken, signal }) {
     const body = new URLSearchParams({
       client_id: clientId,
       client_secret: clientSecret,
@@ -174,14 +209,19 @@ export function createGmailOAuthClient({
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
       body: body.toString(),
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
     });
 
     const payload = await response.json().catch(() => ({}));
 
     if (!response.ok || !payload.access_token) {
       const error = new Error('Google OAuth token refresh failed');
-      error.code = payload.error === 'invalid_grant' ? 'GMAIL_TOKEN_REVOKED_OR_EXPIRED' : 'GMAIL_TOKEN_REFRESH_FAILED';
+      error.code =
+        payload.error === 'invalid_grant'
+          ? 'GMAIL_TOKEN_REVOKED_OR_EXPIRED'
+          : 'GMAIL_TOKEN_REFRESH_FAILED';
       error.providerStatus = response.status;
       throw error;
     }
@@ -193,11 +233,13 @@ export function createGmailOAuthClient({
   }
 
   /** Fetch the authenticated Gmail mailbox address and initial history baseline using gmail.readonly. */
-  async function fetchProfile({ accessToken }) {
+  async function fetchProfile({ accessToken, signal }) {
     const response = await fetchImpl(GMAIL_PROFILE_ENDPOINT, {
       method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
-      signal: AbortSignal.timeout(timeoutMs),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+        : AbortSignal.timeout(timeoutMs),
     });
 
     const payload = await response.json().catch(() => ({}));
@@ -216,7 +258,7 @@ export function createGmailOAuthClient({
   }
 
   /** List bounded candidate message IDs for initial snapshot or expired-cursor recovery syncs. */
-  async function listMessages({ accessToken, q = '', maxResults = 100, pageToken = '' }) {
+  async function listMessages({ accessToken, q = '', maxResults = 100, pageToken = '', signal }) {
     const params = new URLSearchParams({
       maxResults: String(Math.max(1, Math.min(500, Number(maxResults) || 100))),
       includeSpamTrash: 'false',
@@ -232,6 +274,7 @@ export function createGmailOAuthClient({
 
     const payload = await gmailRequest({
       accessToken,
+      signal,
       pathAndQuery: `messages?${params.toString()}`,
     });
 
@@ -242,7 +285,13 @@ export function createGmailOAuthClient({
   }
 
   /** List incremental mailbox history records starting from an opaque numeric historyId string. */
-  async function listHistory({ accessToken, startHistoryId, pageToken = '', maxResults = 100 }) {
+  async function listHistory({
+    accessToken,
+    startHistoryId,
+    pageToken = '',
+    maxResults = 100,
+    signal,
+  }) {
     const params = new URLSearchParams({
       startHistoryId: String(startHistoryId),
       maxResults: String(Math.max(1, Math.min(500, Number(maxResults) || 100))),
@@ -255,6 +304,7 @@ export function createGmailOAuthClient({
 
     const payload = await gmailRequest({
       accessToken,
+      signal,
       pathAndQuery: `history?${params.toString()}`,
     });
 
@@ -266,17 +316,19 @@ export function createGmailOAuthClient({
   }
 
   /** Fetch one Gmail message payload strictly for transient in-memory extraction. */
-  async function getMessage({ accessToken, messageId }) {
+  async function getMessage({ accessToken, messageId, signal }) {
     return gmailRequest({
       accessToken,
+      signal,
       pathAndQuery: `messages/${encodeURIComponent(messageId)}?format=full`,
     });
   }
 
   /** Renew or register a Gmail Cloud Pub/Sub watch without altering committed history cursors. */
-  async function watchMailbox({ accessToken, topicName, labelIds = ['INBOX', 'SENT'] }) {
+  async function watchMailbox({ accessToken, topicName, labelIds = ['INBOX', 'SENT'], signal }) {
     const payload = await gmailRequest({
       accessToken,
+      signal,
       pathAndQuery: 'watch',
       method: 'POST',
       body: { topicName, labelIds },
@@ -289,7 +341,7 @@ export function createGmailOAuthClient({
   }
 
   /** Attempt remote Google OAuth token revocation and return explicit status instead of masking failures. */
-  async function revokeToken({ token }) {
+  async function revokeToken({ token, signal }) {
     if (!token) {
       return { revoked: false, errorCode: 'MISSING_TOKEN' };
     }
@@ -300,7 +352,9 @@ export function createGmailOAuthClient({
         method: 'POST',
         headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
         body: body.toString(),
-        signal: AbortSignal.timeout(timeoutMs),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
+          : AbortSignal.timeout(timeoutMs),
       });
 
       if (response.ok) {

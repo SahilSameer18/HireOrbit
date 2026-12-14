@@ -31,6 +31,7 @@ export function snapshotTask(task) {
     id: task.id,
     userId: task.userId,
     applicationId: task.applicationId,
+    ...(task.conversationRequestId ? { conversationRequestId: task.conversationRequestId } : {}),
     contactId: task.contactId,
     type: task.type,
     logicalKey: task.logicalKey,
@@ -73,15 +74,26 @@ export async function cancelTask(tx, userId, task) {
     data: { state: 'CANCELLED' },
   });
 
+  if (task.conversationRequestId) {
+    await tx.conversationRequest.updateMany({
+      where: { id: task.conversationRequestId, userId, state: 'OPEN' },
+      data: { state: 'CANCELLED', version: { increment: 1 } },
+    });
+  }
+
   return updated;
 }
 
 /** Persist a task generation and queue an in-app reminder only when timing was explicitly supplied. */
-export async function createTask(tx, { userId, applicationId, originEventId, intent, generation = 1 }) {
+export async function createTask(
+  tx,
+  { userId, applicationId, originEventId, intent, generation = 1 },
+) {
   const task = await tx.actionTask.create({
     data: {
       userId,
       applicationId,
+      conversationRequestId: intent.conversationRequestId || null,
       contactId: intent.contactId || null,
       originEventId,
       type: intent.type,
@@ -123,7 +135,8 @@ export async function applyTaskChanges(tx, { userId, applicationId, event, chang
       throw new ConflictError('Target task has changed');
     }
 
-    const interviewConfirmation = target.type === 'CONFIRM_DETAILS' && target.logicalKey.includes(':INTERVIEW:');
+    const interviewConfirmation =
+      target.type === 'CONFIRM_DETAILS' && target.logicalKey.includes(':INTERVIEW:');
 
     if (target.type !== 'INTERVIEW' && !interviewConfirmation) {
       throw new ConflictError('Target task is not an interview action');
@@ -131,7 +144,11 @@ export async function applyTaskChanges(tx, { userId, applicationId, event, chang
   }
 
   for (const task of openTasks) {
-    if (changes.cancelAll || changes.cancelIds.includes(task.id) || changes.cancelTypes.includes(task.type)) {
+    if (
+      changes.cancelAll ||
+      changes.cancelIds.includes(task.id) ||
+      changes.cancelTypes.includes(task.type)
+    ) {
       before.push(snapshotTask(task));
       after.push(snapshotTask(await cancelTask(tx, userId, task)));
     }

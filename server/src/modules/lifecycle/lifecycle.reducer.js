@@ -2,11 +2,26 @@ import { ApplicationStage } from '../../generated/prisma/enums.ts';
 import { DomainError } from '../../utils/errors.js';
 
 export const EVENT_KINDS = [
-  'LISTING_SAVED', 'OUTREACH_SENT', 'FOLLOWUP_SENT', 'APPLICATION_CONFIRMED', 'RECEIPT_RECEIVED',
-  'RECRUITER_REPLIED', 'DOCUMENTS_REQUESTED', 'SCREENING_REQUESTED', 'ASSESSMENT_REQUESTED',
-  'INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'INTERVIEW_CANCELLED',
-  'OFFER_RECEIVED', 'REJECTED', 'USER_ACCEPTED', 'USER_JOINED',
-  'USER_WITHDRAWN', 'USER_CLOSED', 'USER_CORRECTED', 'TOUCHPOINT_RECORDED',
+  'LISTING_SAVED',
+  'OUTREACH_SENT',
+  'FOLLOWUP_SENT',
+  'APPLICATION_CONFIRMED',
+  'RECEIPT_RECEIVED',
+  'RECRUITER_REPLIED',
+  'DOCUMENTS_REQUESTED',
+  'SCREENING_REQUESTED',
+  'ASSESSMENT_REQUESTED',
+  'INTERVIEW_INVITED',
+  'INTERVIEW_RESCHEDULED',
+  'INTERVIEW_CANCELLED',
+  'OFFER_RECEIVED',
+  'REJECTED',
+  'USER_ACCEPTED',
+  'USER_JOINED',
+  'USER_WITHDRAWN',
+  'USER_CLOSED',
+  'USER_CORRECTED',
+  'TOUCHPOINT_RECORDED',
 ];
 
 const STAGE_FOR_EVENT = {
@@ -27,13 +42,24 @@ const STAGE_FOR_EVENT = {
 };
 
 const ACTIVE_STAGE_ORDER = [
-  'SAVED', 'OUTREACH_SENT', 'APPLIED', 'IN_CONTACT', 'SCREENING', 'ASSESSMENT',
-  'INTERVIEW', 'OFFER',
+  'SAVED',
+  'OUTREACH_SENT',
+  'APPLIED',
+  'IN_CONTACT',
+  'SCREENING',
+  'ASSESSMENT',
+  'INTERVIEW',
+  'OFFER',
 ];
 
 const CONSEQUENTIAL_EVENTS = new Set([
-  'OFFER_RECEIVED', 'REJECTED', 'USER_ACCEPTED', 'USER_JOINED',
-  'USER_WITHDRAWN', 'USER_CLOSED', 'USER_CORRECTED',
+  'OFFER_RECEIVED',
+  'REJECTED',
+  'USER_ACCEPTED',
+  'USER_JOINED',
+  'USER_WITHDRAWN',
+  'USER_CLOSED',
+  'USER_CORRECTED',
 ]);
 
 export const TERMINAL_STAGES = new Set(['ACCEPTED', 'JOINED', 'REJECTED', 'WITHDRAWN', 'CLOSED']);
@@ -57,7 +83,8 @@ function taskIntent(event, type, customTitle = null) {
 
   return {
     type: taskType,
-    title: customTitle && taskType === type ? customTitle : taskType.replaceAll('_', ' ').toLowerCase(),
+    title:
+      customTitle && taskType === type ? customTitle : taskType.replaceAll('_', ' ').toLowerCase(),
     logicalKey: `${type}:${event.id}`,
     dueAt: hasConfirmedDate ? timing.dueAt || null : null,
     dueDate: hasConfirmedDate ? timing.dueDate || null : null,
@@ -68,7 +95,11 @@ function taskIntent(event, type, customTitle = null) {
 
 /** Reduce a validated event into stage/task proposals without I/O, clock reads, or input mutation. */
 export function reduceApplication(previousState, event) {
-  if (!EVENT_KINDS.includes(event.kind) || !event.id || !Number.isFinite(Date.parse(event.occurredAt))) {
+  if (
+    !EVENT_KINDS.includes(event.kind) ||
+    !event.id ||
+    !Number.isFinite(Date.parse(event.occurredAt))
+  ) {
     throw new DomainError('Invalid lifecycle event');
   }
 
@@ -92,20 +123,26 @@ export function reduceApplication(previousState, event) {
     return result;
   }
 
-  if (TERMINAL_STAGES.has(currentStage) && !event.reviewed &&
-      !['USER_CORRECTED', 'USER_JOINED', 'USER_CLOSED'].includes(event.kind)) {
+  if (
+    TERMINAL_STAGES.has(currentStage) &&
+    !event.reviewed &&
+    !['USER_CORRECTED', 'USER_JOINED', 'USER_CLOSED'].includes(event.kind)
+  ) {
     result.reviewReasons.push('REOPENING_REQUIRES_REVIEW');
 
     return result;
   }
 
-  const late = nextState.lastMeaningfulAt &&
-    new Date(event.occurredAt) < new Date(nextState.lastMeaningfulAt);
+  const late =
+    nextState.lastMeaningfulAt && new Date(event.occurredAt) < new Date(nextState.lastMeaningfulAt);
 
   if (late && !event.reviewed && event.kind !== 'USER_CORRECTED') {
     result.reasons.push('LATE_EVENT_PRESERVES_STATE');
 
-    if (TASK_FOR_EVENT[event.kind] || ['INTERVIEW_CANCELLED', 'RECRUITER_REPLIED'].includes(event.kind)) {
+    if (
+      TASK_FOR_EVENT[event.kind] ||
+      ['INTERVIEW_CANCELLED', 'RECRUITER_REPLIED'].includes(event.kind)
+    ) {
       result.reviewReasons.push('LATE_ACTION_REQUIRES_REVIEW');
     }
 
@@ -140,10 +177,17 @@ export function reduceApplication(previousState, event) {
     nextState.lastMeaningfulAt = event.occurredAt;
   }
 
-  if ([
-    'RECRUITER_REPLIED', 'DOCUMENTS_REQUESTED', 'SCREENING_REQUESTED',
-    'ASSESSMENT_REQUESTED', 'INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'OFFER_RECEIVED',
-  ].includes(event.kind)) {
+  if (
+    [
+      'RECRUITER_REPLIED',
+      'DOCUMENTS_REQUESTED',
+      'SCREENING_REQUESTED',
+      'ASSESSMENT_REQUESTED',
+      'INTERVIEW_INVITED',
+      'INTERVIEW_RESCHEDULED',
+      'OFFER_RECEIVED',
+    ].includes(event.kind)
+  ) {
     taskChanges.cancelTypes.push('COLD_FOLLOWUP', 'PORTAL_CHECKIN');
   }
 
@@ -151,7 +195,11 @@ export function reduceApplication(previousState, event) {
     taskChanges.cancelTypes.push('COLD_FOLLOWUP', 'PORTAL_CHECKIN', 'POST_INTERVIEW_FOLLOWUP');
   }
 
-  if (event.kind === 'RECRUITER_REPLIED' && event.fields.requiresReply && !event.fields.requestManaged) {
+  if (
+    event.kind === 'RECRUITER_REPLIED' &&
+    event.fields.requiresReply &&
+    !event.fields.requestManaged
+  ) {
     taskChanges.create.push(taskIntent(event, 'REPLY_REQUIRED'));
   }
 
@@ -168,14 +216,21 @@ export function reduceApplication(previousState, event) {
   }
 
   const routineFollowup = ['OUTREACH_SENT', 'APPLICATION_CONFIRMED'].includes(event.kind);
-  const alreadyAdvanced = ACTIVE_STAGE_ORDER.indexOf(currentStage) > ACTIVE_STAGE_ORDER.indexOf(proposedStage);
+  const alreadyAdvanced =
+    ACTIVE_STAGE_ORDER.indexOf(currentStage) > ACTIVE_STAGE_ORDER.indexOf(proposedStage);
 
-  if (TASK_FOR_EVENT[event.kind] && !(routineFollowup && alreadyAdvanced)) {
+  if (
+    TASK_FOR_EVENT[event.kind] &&
+    !event.fields.requestManaged &&
+    !(routineFollowup && alreadyAdvanced)
+  ) {
     taskChanges.create.push(taskIntent(event, TASK_FOR_EVENT[event.kind]));
   }
 
-  if (['REJECTED', 'USER_JOINED', 'USER_WITHDRAWN', 'USER_CLOSED'].includes(event.kind) ||
-      (event.kind === 'USER_CORRECTED' && TERMINAL_STAGES.has(proposedStage))) {
+  if (
+    ['REJECTED', 'USER_JOINED', 'USER_WITHDRAWN', 'USER_CLOSED'].includes(event.kind) ||
+    (event.kind === 'USER_CORRECTED' && TERMINAL_STAGES.has(proposedStage))
+  ) {
     taskChanges.cancelAll = true;
   }
 

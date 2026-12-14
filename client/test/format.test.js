@@ -5,6 +5,7 @@ import {
   EVENT_KINDS,
   gmailErrorMessage,
   localDateTime,
+  requestDeadlineLabel,
   safeUrl,
   taskTimeLabel,
 } from '../src/features/shared/format.js';
@@ -13,6 +14,26 @@ test('date-only deadlines retain their calendar day across timezone extremes', (
   assert.equal(dateLabel('2026-12-14', 'America/Los_Angeles', true), 'Dec 14, 2026');
   assert.equal(dateLabel('2026-12-14', 'Pacific/Kiritimati', true), 'Dec 14, 2026');
   assert.equal(dateLabel(null), 'Not scheduled');
+});
+
+test('request labels prioritize exact deadlines and distinguish promised updates across timezones', () => {
+  assert.equal(
+    requestDeadlineLabel({
+      actualDueAt: '2026-12-20T05:30:00Z',
+      dueDate: '2026-12-21',
+      timezone: 'Asia/Kolkata',
+    }),
+    'Due Dec 20, 2026, 11:00 AM GMT+5:30',
+  );
+  assert.equal(
+    requestDeadlineLabel({ dueDate: '2026-12-20', timezone: 'America/Los_Angeles' }),
+    'Due Dec 20, 2026',
+  );
+  assert.equal(
+    requestDeadlineLabel({ promisedDate: '2026-12-22' }),
+    'Promised update Dec 22, 2026',
+  );
+  assert.equal(requestDeadlineLabel({}), null);
 });
 
 test('datetime fields retain seconds and round-trip to the original instant', () => {

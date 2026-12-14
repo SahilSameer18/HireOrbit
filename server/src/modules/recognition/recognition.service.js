@@ -12,7 +12,7 @@ export function createRecognitionService({ db }) {
       where: {
         ownerScope: { in: ['SYSTEM', userId, `USER:${userId}`] },
       },
-      orderBy: [{ version: 'desc' }],
+      orderBy: [{ version: 'desc' }, { ownerScope: 'asc' }],
     });
 
     const disabledPrefs = await tx.automationPreference.findMany({
@@ -22,6 +22,7 @@ export function createRecognitionService({ db }) {
 
     const disabledRuleKeys = new Set(disabledPrefs.map((pref) => pref.ruleKey));
     const byKey = new Map();
+    const selectedScopes = new Map();
 
     for (const def of DEFAULT_RECOGNITION_RULES) {
       byKey.set(def.ruleKey, { ...def, state: def.defaultState });
@@ -30,16 +31,31 @@ export function createRecognitionService({ db }) {
     for (const row of persistedRules) {
       const existing = byKey.get(row.ruleKey) || {};
       const preferUser = row.ownerScope !== 'SYSTEM';
+      const selectedUser = selectedScopes.get(row.ruleKey) === 'USER';
+      const sameVersion = row.version === (existing.version || 0);
 
-      if (!byKey.has(row.ruleKey) || preferUser || row.version >= (existing.version || 0)) {
+      // New code/rule versions cannot be downgraded by an older owner override.
+      if (
+        row.version > (existing.version || 0) ||
+        (sameVersion && (!selectedScopes.has(row.ruleKey) || (preferUser && !selectedUser)))
+      ) {
+        const registered = DEFAULT_RECOGNITION_RULES.find((rule) => rule.ruleKey === row.ruleKey);
+        const activationBlocked =
+          row.state === 'ACTIVE' &&
+          (!row.qualityGateRef ||
+            !registered ||
+            row.version !== registered.version ||
+            row.eventKind !== registered.eventKind);
         byKey.set(row.ruleKey, {
           ...existing,
           ruleKey: row.ruleKey,
           version: row.version,
           eventKind: row.eventKind,
-          state: row.state,
+          state: activationBlocked ? 'SHADOW' : row.state,
+          activationBlocked,
           qualityGateRef: row.qualityGateRef || null,
         });
+        selectedScopes.set(row.ruleKey, preferUser ? 'USER' : 'SYSTEM');
       }
     }
 
@@ -70,10 +86,13 @@ export function createRecognitionService({ db }) {
       ruleKey: rule.ruleKey,
       version: rule.version,
       eventKind: rule.eventKind,
-      state: disabledRuleKeys.has(rule.ruleKey) ? 'DISABLED' : (rule.state || rule.defaultState || 'SHADOW'),
+      state: disabledRuleKeys.has(rule.ruleKey)
+        ? 'DISABLED'
+        : rule.state || rule.defaultState || 'SHADOW',
       ownerDisabled: disabledRuleKeys.has(rule.ruleKey),
       riskClass: rule.riskClass || 'IMPORTANT_DETECTION',
       qualityGateRef: rule.qualityGateRef || null,
+      activationBlocked: Boolean(rule.activationBlocked),
     }));
   }
 

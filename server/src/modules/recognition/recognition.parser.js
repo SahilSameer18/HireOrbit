@@ -1,41 +1,44 @@
-import { extractDateCandidate } from "./date-parser.js";
-import { DEFAULT_RECOGNITION_RULES } from "./recognition.rules.js";
+import { extractDateCandidate } from './date-parser.js';
+import { DEFAULT_RECOGNITION_RULES } from './recognition.rules.js';
+
+const PROMISED_UPDATE =
+  /\b(?:(?:we|i)(?:['’]ll| will| hope to| expect to| aim to| plan to)?\s+(?:get back|update you|reach out|circle back)|you(?:['’]ll| will| can)?\s+hear back)\b([^.!?\n]*)/i;
 
 const PORTAL_DOMAINS = [
-  { channel: "LINKEDIN", pattern: /(?:^|\.)linkedin\.com$/i },
-  { channel: "NAUKRI", pattern: /(?:^|\.)naukri\.com$/i },
-  { channel: "WELLFOUND", pattern: /(?:^|\.)(wellfound\.com|angel\.co)$/i },
-  { channel: "INTERNSHALA", pattern: /(?:^|\.)internshala\.com$/i },
-  { channel: "INSTAHYRE", pattern: /(?:^|\.)instahyre\.com$/i },
-  { channel: "CUTSHORT", pattern: /(?:^|\.)cutshort\.io$/i },
+  { channel: 'LINKEDIN', pattern: /(?:^|\.)linkedin\.com$/i },
+  { channel: 'NAUKRI', pattern: /(?:^|\.)naukri\.com$/i },
+  { channel: 'WELLFOUND', pattern: /(?:^|\.)(wellfound\.com|angel\.co)$/i },
+  { channel: 'INTERNSHALA', pattern: /(?:^|\.)internshala\.com$/i },
+  { channel: 'INSTAHYRE', pattern: /(?:^|\.)instahyre\.com$/i },
+  { channel: 'CUTSHORT', pattern: /(?:^|\.)cutshort\.io$/i },
   {
-    channel: "CAREERS_PAGE",
+    channel: 'CAREERS_PAGE',
     pattern:
       /(?:^|\.)(greenhouse\.io|greenhouse-mail\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|smartrecruiters\.com|workable\.com|zohorecruit\.[a-z.]+|darwinbox\.[a-z.]+)$/i,
   },
 ];
 
 const FREE_OR_SHARED_EMAIL_DOMAINS = new Set([
-  "gmail.com",
-  "googlemail.com",
-  "yahoo.com",
-  "outlook.com",
-  "hotmail.com",
-  "icloud.com",
-  "proton.me",
-  "protonmail.com",
-  "linkedin.com",
-  "naukri.com",
-  "internshala.com",
-  "wellfound.com",
-  "instahyre.com",
-  "cutshort.io",
-  "greenhouse.io",
-  "lever.co",
-  "ashbyhq.com",
-  "myworkdayjobs.com",
-  "smartrecruiters.com",
-  "workable.com",
+  'gmail.com',
+  'googlemail.com',
+  'yahoo.com',
+  'outlook.com',
+  'hotmail.com',
+  'icloud.com',
+  'proton.me',
+  'protonmail.com',
+  'linkedin.com',
+  'naukri.com',
+  'internshala.com',
+  'wellfound.com',
+  'instahyre.com',
+  'cutshort.io',
+  'greenhouse.io',
+  'lever.co',
+  'ashbyhq.com',
+  'myworkdayjobs.com',
+  'smartrecruiters.com',
+  'workable.com',
 ]);
 
 /** Determine whether a sender domain matches a portal/ATS infrastructure domain rather than an employer. */
@@ -47,17 +50,14 @@ function detectChannel(mail) {
   }
 
   if (mail.isSent) {
-    return "COLD_EMAIL";
+    return 'COLD_EMAIL';
   }
 
-  if (
-    mail.senderDomain &&
-    FREE_OR_SHARED_EMAIL_DOMAINS.has(mail.senderDomain.toLowerCase())
-  ) {
-    return "OTHER";
+  if (mail.senderDomain && FREE_OR_SHARED_EMAIL_DOMAINS.has(mail.senderDomain.toLowerCase())) {
+    return 'OTHER';
   }
 
-  return "OTHER";
+  return 'OTHER';
 }
 
 /** Extract conservative structured entity fields without forwarding raw email text. */
@@ -71,11 +71,10 @@ function extractFields(mail, combinedText) {
 
   if (urlMatch) {
     fields.jobUrl = urlMatch[0];
-    const ghIdMatch =
-      /\/jobs\/([A-Za-z0-9_-]+)|[?&]gh_jid=([A-Za-z0-9_-]+)/i.exec(urlMatch[0]);
+    const ghIdMatch = /\/jobs\/([A-Za-z0-9_-]+)|[?&]gh_jid=([A-Za-z0-9_-]+)/i.exec(urlMatch[0]);
 
     if (ghIdMatch && /greenhouse\.io/i.test(urlMatch[0])) {
-      fields.externalJobNamespace = "GREENHOUSE";
+      fields.externalJobNamespace = 'GREENHOUSE';
       fields.externalJobId = ghIdMatch[1] || ghIdMatch[2];
     }
   }
@@ -90,10 +89,10 @@ function extractFields(mail, combinedText) {
   } else if (!mail.isSent && mail.senderDomain) {
     const cleanDomain = mail.senderDomain
       .toLowerCase()
-      .replace(/^mail\.|^jobs\.|^careers\.|^recruiting\./, "");
+      .replace(/^mail\.|^jobs\.|^careers\.|^recruiting\./, '');
 
     if (!FREE_OR_SHARED_EMAIL_DOMAINS.has(cleanDomain)) {
-      const stem = cleanDomain.split(".")[0];
+      const stem = cleanDomain.split('.')[0];
 
       if (stem && stem.length >= 2) {
         fields.company = stem.charAt(0).toUpperCase() + stem.slice(1);
@@ -116,45 +115,58 @@ function extractFields(mail, combinedText) {
   return fields;
 }
 
+/** Accept only an affirmative declarative reply clause, never a negation or a question. */
+function hasAffirmativeReply(text, pattern) {
+  return text
+    .split(/[.\n;]+/)
+    .some(
+      (clause) =>
+        !clause.includes('?') &&
+        !/\b(?:not|never|no|haven't|hasn't|didn't|don't|cannot|can't|won't|unable|pending)\b/i.test(
+          clause,
+        ) &&
+        pattern.test(clause),
+    );
+}
+
 /** Detect granular typed open requests, partial outbound resolutions, promised update dates, and opt-outs. */
 function extractRequestHints(
   text,
   eventKind,
-  { isSent = false, defaultTimezone = "Asia/Kolkata" } = {},
+  { isSent = false, defaultTimezone = 'Asia/Kolkata' } = {},
 ) {
   const requests = [];
   const resolvedKeys = [];
 
   if (!isSent) {
     if (
-      eventKind === "ASSESSMENT_REQUESTED" ||
+      eventKind === 'ASSESSMENT_REQUESTED' ||
       /\b(coding test|online assessment|take-home|assignment|hackerrank|codility|codesignal|mettl)\b/i.test(
         text,
       )
     ) {
       requests.push({
-        requestKind: "ASSESSMENT_REQUIRED",
-        requestKey: "assessment:main",
-        title: "Complete requested assessment",
+        requestKind: 'ASSESSMENT_REQUIRED',
+        requestKey: 'assessment:main',
+        title: 'Complete requested assessment',
       });
     }
 
     const docMatches = [
       {
-        key: "document:resume",
-        title: "Send updated resume/CV",
-        pattern:
-          /\b(?:send|share|upload|attach|provide)\b.{0,50}\b(?:updated\s+)?(?:resume|cv)\b/i,
+        key: 'document:resume',
+        title: 'Send updated resume/CV',
+        pattern: /\b(?:send|share|upload|attach|provide)\b.{0,50}\b(?:updated\s+)?(?:resume|cv)\b/i,
       },
       {
-        key: "document:portfolio",
-        title: "Share portfolio or work samples",
+        key: 'document:portfolio',
+        title: 'Share portfolio or work samples',
         pattern:
           /\b(?:send|share|upload|attach|provide)\b.{0,50}\b(?:portfolio|github|work samples)\b/i,
       },
       {
-        key: "document:other",
-        title: "Provide requested documents",
+        key: 'document:other',
+        title: 'Provide requested documents',
         pattern:
           /\b(?:send|share|upload|attach|provide)\b.{0,50}\b(?:transcripts?|id\s*proof|payslips|references|documents?)\b/i,
       },
@@ -163,7 +175,7 @@ function extractRequestHints(
     for (const item of docMatches) {
       if (item.pattern.test(text)) {
         requests.push({
-          requestKind: "DOCUMENT_REQUIRED",
+          requestKind: 'DOCUMENT_REQUIRED',
           requestKey: item.key,
           title: item.title,
         });
@@ -171,13 +183,13 @@ function extractRequestHints(
     }
 
     if (
-      eventKind === "DOCUMENTS_REQUESTED" &&
-      !requests.some((r) => r.requestKind === "DOCUMENT_REQUIRED")
+      eventKind === 'DOCUMENTS_REQUESTED' &&
+      !requests.some((r) => r.requestKind === 'DOCUMENT_REQUIRED')
     ) {
       requests.push({
-        requestKind: "DOCUMENT_REQUIRED",
-        requestKey: "document:general",
-        title: "Provide requested documents",
+        requestKind: 'DOCUMENT_REQUIRED',
+        requestKey: 'document:general',
+        title: 'Provide requested documents',
       });
     }
 
@@ -185,31 +197,31 @@ function extractRequestHints(
       /\b(?:confirm|select|book|pick|let us know)\b.{0,45}\b(?:interview|slot|time)\b/i.test(
         text,
       ) &&
-      ["INTERVIEW_INVITED", "INTERVIEW_RESCHEDULED"].includes(eventKind)
+      ['INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED'].includes(eventKind)
     ) {
       requests.push({
-        requestKind: "INTERVIEW_CONFIRMATION",
-        requestKey: "interview:slot",
-        title: "Confirm interview slot",
+        requestKind: 'INTERVIEW_CONFIRMATION',
+        requestKey: 'interview:slot',
+        title: 'Confirm interview slot',
       });
     }
 
     const replyTopics = [
       {
-        key: "reply:availability",
-        title: "Reply with availability",
+        key: 'reply:availability',
+        title: 'Reply with availability',
         pattern:
           /\b(?:share|send|let (?:me|us) know|confirm)\b.{0,45}\b(?:availability|time slots?|when you(?:'re| are) free)\b/i,
       },
       {
-        key: "reply:compensation",
-        title: "Reply with expected compensation",
+        key: 'reply:compensation',
+        title: 'Reply with expected compensation',
         pattern:
           /\b(?:share|send|let (?:me|us) know|confirm)\b.{0,45}\b(?:expected (?:ctc|salary|compensation)|salary expectations?|ctc)\b/i,
       },
       {
-        key: "reply:notice_period",
-        title: "Reply with notice period",
+        key: 'reply:notice_period',
+        title: 'Reply with notice period',
         pattern:
           /\b(?:share|send|let (?:me|us) know|confirm)\b.{0,45}\b(?:notice period|earliest joining|start date)\b/i,
       },
@@ -218,7 +230,7 @@ function extractRequestHints(
     for (const topic of replyTopics) {
       if (topic.pattern.test(text)) {
         requests.push({
-          requestKind: "REPLY_REQUIRED",
+          requestKind: 'REPLY_REQUIRED',
           requestKey: topic.key,
           title: topic.title,
         });
@@ -226,70 +238,49 @@ function extractRequestHints(
     }
 
     if (
-      eventKind === "RECRUITER_REPLY" &&
-      !requests.some((r) => r.requestKind === "REPLY_REQUIRED") &&
+      eventKind === 'RECRUITER_REPLY' &&
+      !requests.some((r) => r.requestKind === 'REPLY_REQUIRED') &&
       /\?|\bplease reply\b/i.test(text)
     ) {
       requests.push({
-        requestKind: "REPLY_REQUIRED",
-        requestKey: "reply:general",
-        title: "Reply to recruiter",
+        requestKind: 'REPLY_REQUIRED',
+        requestKey: 'reply:general',
+        title: 'Reply to recruiter',
       });
     }
   } else {
-    if (/\b(available|availability|free on|works for me|slot)\b/i.test(text)) {
-      resolvedKeys.push("reply:availability");
-    }
+    const topics = [
+      [
+        'reply:availability',
+        /\b(?:my availability|i(?:'m| am| will be)?\s+(?:available|free)|works for me)\b/i,
+      ],
+      [
+        'reply:compensation',
+        /\b(?:expected (?:ctc|salary|compensation)|compensation expectations?|lpa|\$\d+)\b/i,
+      ],
+      ['reply:notice_period', /\b(?:notice period|days notice|can join|joining date)\b/i],
+      ['document:resume', /\b(?:attached|enclosed|sending|here is)\b.{0,40}\b(?:resume|cv)\b/i],
+      ['document:portfolio', /\b(?:attached|sharing|here is)\b.{0,40}\b(?:portfolio|github)\b/i],
+      [
+        'interview:slot',
+        /\b(?:confirm(?:ing|ed)? (?:the )?(?:interview|slot|time)|accepted (?:the )?invite)\b/i,
+      ],
+      [
+        'assessment:main',
+        /\b(?:completed|submitted)\b.{0,40}\b(?:assessment|test|assignment|challenge)\b/i,
+      ],
+    ];
 
-    if (
-      /\b(expected (?:ctc|salary|compensation)|compensation expectations?|lpa|\$\d+)\b/i.test(
-        text,
-      )
-    ) {
-      resolvedKeys.push("reply:compensation");
-    }
-
-    if (/\b(notice period|days notice|can join|joining date)\b/i.test(text)) {
-      resolvedKeys.push("reply:notice_period");
-    }
-
-    if (
-      /\b(attached|enclosed|sending|here is)\b.{0,40}\b(resume|cv)\b/i.test(
-        text,
-      )
-    ) {
-      resolvedKeys.push("document:resume");
-    }
-
-    if (
-      /\b(attached|sharing|here is)\b.{0,40}\b(portfolio|github)\b/i.test(text)
-    ) {
-      resolvedKeys.push("document:portfolio");
-    }
-
-    if (
-      /\b(confirm(?:ing|ed)? (?:the )?(?:interview|slot|time)|accepted (?:the )?invite)\b/i.test(
-        text,
-      )
-    ) {
-      resolvedKeys.push("interview:slot");
-    }
-
-    if (
-      /\b(completed|submitted)\b.{0,40}\b(assessment|test|assignment|challenge)\b/i.test(
-        text,
-      )
-    ) {
-      resolvedKeys.push("assessment:main");
+    for (const [key, pattern] of topics) {
+      if (hasAffirmativeReply(text, pattern)) {
+        resolvedKeys.push(key);
+      }
     }
   }
 
   let promisedDate = null;
   let promisedAmbiguous = false;
-  const promiseMatch =
-    /\b(?:get back|update|reach out|circle back|hear back)\b(.{0,80})/i.exec(
-      text,
-    );
+  const promiseMatch = PROMISED_UPDATE.exec(text);
 
   if (!isSent && promiseMatch) {
     const parsedPromise = extractDateCandidate(promiseMatch[1], {
@@ -303,9 +294,7 @@ function extractRequestHints(
     }
   }
 
-  const dedupedRequests = Array.from(
-    new Map(requests.map((r) => [r.requestKey, r])).values(),
-  );
+  const dedupedRequests = Array.from(new Map(requests.map((r) => [r.requestKey, r])).values());
 
   return {
     requestKinds: [...new Set(dedupedRequests.map((r) => r.requestKind))],
@@ -325,16 +314,14 @@ function extractRequestHints(
 function classifyNormalizedMail(mail, context = {}) {
   if (mail.isDraft) {
     return {
-      ruleKey: "draft-ignored",
-      eventKind: "NON_JOB_OR_OTHER",
-      disposition: "IGNORE",
+      ruleKey: 'draft-ignored',
+      eventKind: 'NON_JOB_OR_OTHER',
+      disposition: 'IGNORE',
     };
   }
 
   const text = `${mail.subjectText}\n${mail.bodyText}`;
-  const isBounceSender = /^(?:mailer-daemon|postmaster|mail-daemon)@/i.test(
-    mail.senderEmail,
-  );
+  const isBounceSender = /^(?:mailer-daemon|postmaster|mail-daemon)@/i.test(mail.senderEmail);
   const isBounceText =
     /\b(delivery status notification|address not found|message not delivered|undeliverable|550\s+5\.1\.1|mailbox unavailable)\b/i.test(
       text,
@@ -342,9 +329,9 @@ function classifyNormalizedMail(mail, context = {}) {
 
   if (isBounceSender || isBounceText) {
     return {
-      ruleKey: "bounce-dsn-v1",
-      eventKind: "BOUNCE",
-      disposition: "EVENT",
+      ruleKey: 'bounce-dsn-v1',
+      eventKind: 'BOUNCE',
+      disposition: 'EVENT',
     };
   }
 
@@ -357,9 +344,9 @@ function classifyNormalizedMail(mail, context = {}) {
 
   if (isOoo && !mail.isSent) {
     return {
-      ruleKey: "ooo-autoreply-v1",
-      eventKind: "OUT_OF_OFFICE",
-      disposition: "EVENT",
+      ruleKey: 'ooo-autoreply-v1',
+      eventKind: 'OUT_OF_OFFICE',
+      disposition: 'EVENT',
     };
   }
 
@@ -371,9 +358,9 @@ function classifyNormalizedMail(mail, context = {}) {
   if (mail.isSent) {
     if (!hasJobKeywords && !context.knownThread && !context.approvedContact) {
       return {
-        ruleKey: "non-job-outgoing",
-        eventKind: "NON_JOB_OR_OTHER",
-        disposition: "IGNORE",
+        ruleKey: 'non-job-outgoing',
+        eventKind: 'NON_JOB_OR_OTHER',
+        disposition: 'IGNORE',
       };
     }
 
@@ -384,9 +371,9 @@ function classifyNormalizedMail(mail, context = {}) {
 
     if (context.knownThread || isFollowupPhrase) {
       return {
-        ruleKey: "sent-followup-v1",
-        eventKind: "FOLLOWUP_SENT",
-        disposition: "EVENT",
+        ruleKey: 'sent-followup-v1',
+        eventKind: 'FOLLOWUP_SENT',
+        disposition: 'EVENT',
       };
     }
 
@@ -397,16 +384,16 @@ function classifyNormalizedMail(mail, context = {}) {
       context.approvedContact
     ) {
       return {
-        ruleKey: "sent-outreach-v1",
-        eventKind: "OUTREACH_SENT",
-        disposition: "EVENT",
+        ruleKey: 'sent-outreach-v1',
+        eventKind: 'OUTREACH_SENT',
+        disposition: 'EVENT',
       };
     }
 
     return {
-      ruleKey: "non-job-outgoing",
-      eventKind: "NON_JOB_OR_OTHER",
-      disposition: "IGNORE",
+      ruleKey: 'non-job-outgoing',
+      eventKind: 'NON_JOB_OR_OTHER',
+      disposition: 'IGNORE',
     };
   }
 
@@ -416,15 +403,13 @@ function classifyNormalizedMail(mail, context = {}) {
       mail.subjectText,
     ) ||
     (mail.hasListUnsubscribe &&
-      /\b(newsletter|digest|unsubscribe|prep|tips|blog|course|webinar)\b/i.test(
-        text,
-      ));
+      /\b(newsletter|digest|unsubscribe|prep|tips|blog|course|webinar)\b/i.test(text));
 
   if (isNewsletter) {
     return {
-      ruleKey: "newsletter-digest-v1",
-      eventKind: "NEWSLETTER_OR_DIGEST",
-      disposition: "IGNORE",
+      ruleKey: 'newsletter-digest-v1',
+      eventKind: 'NEWSLETTER_OR_DIGEST',
+      disposition: 'IGNORE',
     };
   }
 
@@ -432,8 +417,7 @@ function classifyNormalizedMail(mail, context = {}) {
     /\b(not|no|unable to|won't|will not)\b.{0,30}\b(schedule(?:d|ing)?|proceed(?:ing)?|mov(?:e|ing)\s+forward|interview)\b/i.test(
       text,
     );
-  const offersAnInterview =
-    /\boffer(?:ing)?\s+(?:you\s+)?(?:an?\s+)?interview\b/i.test(text);
+  const offersAnInterview = /\boffer(?:ing)?\s+(?:you\s+)?(?:an?\s+)?interview\b/i.test(text);
 
   if (
     !offersAnInterview &&
@@ -442,9 +426,9 @@ function classifyNormalizedMail(mail, context = {}) {
     )
   ) {
     return {
-      ruleKey: "offer-received-v1",
-      eventKind: "OFFER_RECEIVED",
-      disposition: "EVENT",
+      ruleKey: 'offer-received-v1',
+      eventKind: 'OFFER_RECEIVED',
+      disposition: 'EVENT',
     };
   }
 
@@ -454,9 +438,9 @@ function classifyNormalizedMail(mail, context = {}) {
     )
   ) {
     return {
-      ruleKey: "interview-cancelled-v1",
-      eventKind: "INTERVIEW_CANCELLED",
-      disposition: "EVENT",
+      ruleKey: 'interview-cancelled-v1',
+      eventKind: 'INTERVIEW_CANCELLED',
+      disposition: 'EVENT',
     };
   }
 
@@ -467,9 +451,9 @@ function classifyNormalizedMail(mail, context = {}) {
     hasNegatedInterview
   ) {
     return {
-      ruleKey: "rejection-decision-v1",
-      eventKind: "REJECTED",
-      disposition: "EVENT",
+      ruleKey: 'rejection-decision-v1',
+      eventKind: 'REJECTED',
+      disposition: 'EVENT',
     };
   }
 
@@ -479,9 +463,9 @@ function classifyNormalizedMail(mail, context = {}) {
     )
   ) {
     return {
-      ruleKey: "interview-rescheduled-v1",
-      eventKind: "INTERVIEW_RESCHEDULED",
-      disposition: "EVENT",
+      ruleKey: 'interview-rescheduled-v1',
+      eventKind: 'INTERVIEW_RESCHEDULED',
+      disposition: 'EVENT',
     };
   }
 
@@ -493,9 +477,9 @@ function classifyNormalizedMail(mail, context = {}) {
 
   if (hasInterviewInviteSignal) {
     return {
-      ruleKey: "interview-invited-v1",
-      eventKind: "INTERVIEW_INVITED",
-      disposition: "EVENT",
+      ruleKey: 'interview-invited-v1',
+      eventKind: 'INTERVIEW_INVITED',
+      disposition: 'EVENT',
     };
   }
 
@@ -505,9 +489,9 @@ function classifyNormalizedMail(mail, context = {}) {
     )
   ) {
     return {
-      ruleKey: "assessment-requested-v1",
-      eventKind: "ASSESSMENT_REQUESTED",
-      disposition: "EVENT",
+      ruleKey: 'assessment-requested-v1',
+      eventKind: 'ASSESSMENT_REQUESTED',
+      disposition: 'EVENT',
     };
   }
 
@@ -523,9 +507,9 @@ function classifyNormalizedMail(mail, context = {}) {
     )
   ) {
     return {
-      ruleKey: "documents-requested-v1",
-      eventKind: "DOCUMENTS_REQUESTED",
-      disposition: "EVENT",
+      ruleKey: 'documents-requested-v1',
+      eventKind: 'DOCUMENTS_REQUESTED',
+      disposition: 'EVENT',
     };
   }
 
@@ -535,25 +519,24 @@ function classifyNormalizedMail(mail, context = {}) {
     )
   ) {
     return {
-      ruleKey: "application-confirmed-v1",
-      eventKind: "APPLICATION_CONFIRMED",
-      disposition: "EVENT",
+      ruleKey: 'application-confirmed-v1',
+      eventKind: 'APPLICATION_CONFIRMED',
+      disposition: 'EVENT',
     };
   }
 
   const isAutomatedSender =
-    /^(?:no-?reply|noreply|do-not-reply|notifications?)@/i.test(
-      mail.senderEmail,
-    ) || Boolean(mail.autoSubmitted);
+    /^(?:no-?reply|noreply|do-not-reply|notifications?)@/i.test(mail.senderEmail) ||
+    Boolean(mail.autoSubmitted);
 
   if (
     isAutomatedSender &&
     /\b(received|thank you|acknowledge|reviewing your profile)\b/i.test(text)
   ) {
     return {
-      ruleKey: "acknowledgment-receipt-v1",
-      eventKind: "ACKNOWLEDGMENT",
-      disposition: "EVENT",
+      ruleKey: 'acknowledgment-receipt-v1',
+      eventKind: 'ACKNOWLEDGMENT',
+      disposition: 'EVENT',
     };
   }
 
@@ -565,24 +548,24 @@ function classifyNormalizedMail(mail, context = {}) {
     )
   ) {
     return {
-      ruleKey: "recruiter-reply-v1",
-      eventKind: "RECRUITER_REPLY",
-      disposition: "EVENT",
+      ruleKey: 'recruiter-reply-v1',
+      eventKind: 'RECRUITER_REPLY',
+      disposition: 'EVENT',
     };
   }
 
   if (context.knownThread || context.approvedContact || hasJobKeywords) {
     return {
-      ruleKey: "unknown-relevant-v1",
-      eventKind: "UNKNOWN_RELEVANT",
-      disposition: "EVENT",
+      ruleKey: 'unknown-relevant-v1',
+      eventKind: 'UNKNOWN_RELEVANT',
+      disposition: 'EVENT',
     };
   }
 
   return {
-    ruleKey: "non-job-inbound",
-    eventKind: "NON_JOB_OR_OTHER",
-    disposition: "IGNORE",
+    ruleKey: 'non-job-inbound',
+    eventKind: 'NON_JOB_OR_OTHER',
+    disposition: 'IGNORE',
   };
 }
 
@@ -594,17 +577,17 @@ export function parseGmailMessage({
   context = {},
   rules = DEFAULT_RECOGNITION_RULES,
   disabledRuleKeys = new Set(),
-  defaultTimezone = "Asia/Kolkata",
+  defaultTimezone = 'Asia/Kolkata',
 }) {
   const match = classifyNormalizedMail(mail, context);
 
-  if (match.disposition === "IGNORE") {
+  if (match.disposition === 'IGNORE') {
     return {
-      disposition: "IGNORE",
+      disposition: 'IGNORE',
       eventKind: match.eventKind,
       ruleKey: match.ruleKey,
       ruleVersion: 1,
-      ruleState: "SHADOW",
+      ruleState: 'SHADOW',
       autoCommitAllowed: false,
       rawTextPersisted: false,
     };
@@ -613,24 +596,25 @@ export function parseGmailMessage({
   const ruleDef = rules.find((entry) => entry.ruleKey === match.ruleKey) || {
     ruleKey: match.ruleKey,
     version: 1,
-    state: "SHADOW",
-    defaultState: "SHADOW",
-    decisionClass: "REVIEW_FALLBACK",
-    riskClass: "IMPORTANT_DETECTION",
+    state: 'SHADOW',
+    defaultState: 'SHADOW',
+    decisionClass: 'REVIEW_FALLBACK',
+    riskClass: 'IMPORTANT_DETECTION',
   };
   const resolvedState = disabledRuleKeys.has(ruleDef.ruleKey)
-    ? "DISABLED"
-    : ruleDef.state || ruleDef.defaultState || "SHADOW";
+    ? 'DISABLED'
+    : ruleDef.state || ruleDef.defaultState || 'SHADOW';
 
   const combinedText = `${mail.subjectText}\n${mail.bodyText}`;
+  const deadlineText = combinedText.replace(PROMISED_UPDATE, '');
   const dateCandidate = [
-    "INTERVIEW_INVITED",
-    "INTERVIEW_RESCHEDULED",
-    "ASSESSMENT_REQUESTED",
-    "OFFER_RECEIVED",
-    "RECRUITER_REPLY",
+    'INTERVIEW_INVITED',
+    'INTERVIEW_RESCHEDULED',
+    'ASSESSMENT_REQUESTED',
+    'OFFER_RECEIVED',
+    'RECRUITER_REPLY',
   ].includes(match.eventKind)
-    ? extractDateCandidate(combinedText, { defaultTimezone })
+    ? extractDateCandidate(deadlineText, { defaultTimezone })
     : null;
   const requestHints = extractRequestHints(combinedText, match.eventKind, {
     isSent: mail.isSent,
@@ -638,13 +622,13 @@ export function parseGmailMessage({
   });
   const fields = extractFields(mail, combinedText);
   const canAutoCommit =
-    resolvedState === "ACTIVE" &&
-    ruleDef.riskClass !== "TERMINAL_REQUIRES_USER" &&
+    resolvedState === 'ACTIVE' &&
+    ruleDef.riskClass !== 'TERMINAL_REQUIRES_USER' &&
     !dateCandidate?.ambiguous &&
-    match.eventKind !== "UNKNOWN_RELEVANT";
+    match.eventKind !== 'UNKNOWN_RELEVANT';
 
   return {
-    disposition: "EVENT",
+    disposition: 'EVENT',
     messageId: mail.messageId,
     threadId: mail.threadId,
     occurredAt: mail.occurredAt,

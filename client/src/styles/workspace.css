@@ -1,4 +1,106 @@
 @layer components {
+  /* Coverage stays in one settings column; secondary controls disclose in place. */
+  .coverage-content {
+    min-width: 0;
+  }
+
+  .coverage-source {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .coverage-source > div:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .integration-heading {
+    align-items: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .integration-heading > div {
+    flex: 1 1 260px;
+  }
+
+  .integration-heading p {
+    max-width: 48ch;
+    margin-top: 6px;
+  }
+
+  .integration-connection {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+    padding: 22px 0;
+    border-top: 1px solid var(--color-border-soft);
+  }
+
+  .integration-account {
+    flex: 1 1 240px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .integration-account h3 {
+    margin-bottom: 8px;
+  }
+
+  .integration-details > summary {
+    cursor: pointer;
+    font-weight: 500;
+    padding-block: 4px;
+  }
+
+  .integration-details > summary > span {
+    display: block;
+    margin-top: 4px;
+    font-size: 13px;
+    font-weight: 400;
+  }
+
+  .recognition-rule {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto auto;
+    align-items: center;
+    gap: 16px;
+    padding-block: 18px;
+    border-bottom: 1px solid var(--color-border-soft);
+  }
+
+  .recognition-rule:last-child {
+    border-bottom: 0;
+    padding-bottom: 0;
+  }
+
+  .recognition-rule h3 {
+    font-size: 14px;
+  }
+
+  .request-card {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 14px;
+    padding-block: 18px;
+    border-top: 1px solid var(--color-border-soft);
+  }
+
+  .request-card > div {
+    flex: 1 1 160px;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .request-card .text-link {
+    font-size: 13px;
+  }
+
+  .requests-panel {
+    align-self: start;
+  }
+
   /* The shared shell follows the approved straight-edged, underlined navigation. */
   .topbar-actions {
     margin-left: auto;
@@ -481,6 +583,24 @@
   }
 
   @media (max-width: 760px) {
+    .coverage-source {
+      display: block;
+    }
+
+    .coverage-source > .actions,
+    .coverage-source > .badge {
+      margin-top: 12px;
+    }
+
+    .recognition-rule {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 10px;
+    }
+
+    .recognition-rule > div:last-child {
+      grid-column: 1 / -1;
+    }
+
     .topbar {
       gap: 8px;
     }

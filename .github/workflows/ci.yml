@@ -57,6 +57,9 @@ jobs:
       - name: Run Gmail spike regression tests
         run: node --test spikes/gmail-scope/check-gmail.test.mjs
 
+      - name: Score sanitized parser holdout
+        run: node scripts/parser-report.mjs
+
       - name: Install client dependencies
         working-directory: client
         run: npm ci

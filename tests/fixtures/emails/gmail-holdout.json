@@ -11,13 +11,21 @@
     "rawMessage": {
       "id": "m-h-01",
       "threadId": "t-h-01",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797200000000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "jobs-noreply@linkedin.com" },
-          { "name": "Subject", "value": "Your application to Acme Cloud for Backend Engineer" }
+          {
+            "name": "From",
+            "value": "jobs-noreply@linkedin.com"
+          },
+          {
+            "name": "Subject",
+            "value": "Your application to Acme Cloud for Backend Engineer"
+          }
         ],
         "body": {
           "text": "Your application to Acme Cloud was sent for the role: Backend Engineer."
@@ -37,13 +45,21 @@
     "rawMessage": {
       "id": "m-h-02",
       "threadId": "t-h-02",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797203600000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "no-reply@us.greenhouse-mail.io" },
-          { "name": "Subject", "value": "Thank you for applying to Northstar" }
+          {
+            "name": "From",
+            "value": "no-reply@us.greenhouse-mail.io"
+          },
+          {
+            "name": "Subject",
+            "value": "Thank you for applying to Northstar"
+          }
         ],
         "body": {
           "text": "Thank you for applying for the position: Platform Engineer at Northstar.\nJob listing: https://boards.greenhouse.io/northstar/jobs/884421"
@@ -62,13 +78,21 @@
     "rawMessage": {
       "id": "m-h-03",
       "threadId": "t-h-03",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797207200000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "noreply@naukri.com" },
-          { "name": "Subject", "value": "Applied successfully for Node.js Developer at Zenith Labs" }
+          {
+            "name": "From",
+            "value": "noreply@naukri.com"
+          },
+          {
+            "name": "Subject",
+            "value": "Applied successfully for Node.js Developer at Zenith Labs"
+          }
         ],
         "body": {
           "text": "You have applied successfully for the role: Node.js Developer."
@@ -87,13 +111,21 @@
     "rawMessage": {
       "id": "m-h-04",
       "threadId": "t-h-04",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797210800000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "team@wellfound.com" },
-          { "name": "Subject", "value": "Your application to Orbit Systems was submitted" }
+          {
+            "name": "From",
+            "value": "team@wellfound.com"
+          },
+          {
+            "name": "Subject",
+            "value": "Your application to Orbit Systems was submitted"
+          }
         ],
         "body": {
           "text": "Your application to Orbit Systems has been received for the role: Full Stack Engineer."
@@ -111,14 +143,25 @@
     "rawMessage": {
       "id": "m-h-05",
       "threadId": "t-h-05",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797214400000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "no-reply@beaconworks.example" },
-          { "name": "Auto-Submitted", "value": "auto-generated" },
-          { "name": "Subject", "value": "We are reviewing your profile" }
+          {
+            "name": "From",
+            "value": "no-reply@beaconworks.example"
+          },
+          {
+            "name": "Auto-Submitted",
+            "value": "auto-generated"
+          },
+          {
+            "name": "Subject",
+            "value": "We are reviewing your profile"
+          }
         ],
         "body": {
           "text": "Thank you for reaching out. Our hiring team is reviewing your profile and will respond if there is a fit."
@@ -137,14 +180,25 @@
     "rawMessage": {
       "id": "m-h-06",
       "threadId": "t-h-06",
-      "labelIds": ["SENT"],
+      "labelIds": [
+        "SENT"
+      ],
       "internalDate": "1797218000000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "candidate@example.org" },
-          { "name": "To", "value": "talent@foundrylabs.example" },
-          { "name": "Subject", "value": "Applying for Senior API Engineer role" }
+          {
+            "name": "From",
+            "value": "candidate@example.org"
+          },
+          {
+            "name": "To",
+            "value": "talent@foundrylabs.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Applying for Senior API Engineer role"
+          }
         ],
         "body": {
           "text": "Hi, I am applying for the Senior API Engineer opportunity and attached my resume below."
@@ -159,18 +213,31 @@
     "expectedChannel": "COLD_EMAIL",
     "expectedAmbiguousDate": false,
     "expectedRequests": [],
-    "context": { "knownThread": true },
+    "context": {
+      "knownThread": true
+    },
     "rawMessage": {
       "id": "m-h-07",
       "threadId": "t-h-06",
-      "labelIds": ["SENT"],
+      "labelIds": [
+        "SENT"
+      ],
       "internalDate": "1797221600000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "candidate@example.org" },
-          { "name": "To", "value": "talent@foundrylabs.example" },
-          { "name": "Subject", "value": "Re: Applying for Senior API Engineer role" }
+          {
+            "name": "From",
+            "value": "candidate@example.org"
+          },
+          {
+            "name": "To",
+            "value": "talent@foundrylabs.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Re: Applying for Senior API Engineer role"
+          }
         ],
         "body": {
           "text": "Hi again, following up on my application and checking in on next steps."
@@ -183,19 +250,33 @@
     "expectedEventKind": "RECRUITER_REPLY",
     "expectedRuleKey": "recruiter-reply-v1",
     "expectedAmbiguousDate": false,
-    "expectedRequests": ["document:resume", "reply:availability", "reply:compensation"],
+    "expectedRequests": [
+      "document:resume",
+      "reply:availability",
+      "reply:compensation"
+    ],
     "expectedPromisedDate": "2026-12-22",
-    "context": { "knownThread": true },
+    "context": {
+      "knownThread": true
+    },
     "rawMessage": {
       "id": "m-h-08",
       "threadId": "t-h-08",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797225200000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "recruiter@riverdale.example" },
-          { "name": "Subject", "value": "Next steps for Staff Backend Engineer" }
+          {
+            "name": "From",
+            "value": "recruiter@riverdale.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Next steps for Staff Backend Engineer"
+          }
         ],
         "body": {
           "text": "Hi, please send your updated resume, share your availability for a chat, and confirm your expected salary. We will get back to you on Dec 22, 2026."
@@ -208,18 +289,30 @@
     "expectedEventKind": "FOLLOWUP_SENT",
     "expectedRuleKey": "sent-followup-v1",
     "expectedAmbiguousDate": false,
-    "expectedResolvedKeys": ["reply:availability"],
-    "context": { "knownThread": true },
+    "expectedResolvedKeys": [
+      "reply:availability"
+    ],
+    "context": {
+      "knownThread": true
+    },
     "rawMessage": {
       "id": "m-h-09",
       "threadId": "t-h-08",
-      "labelIds": ["SENT"],
+      "labelIds": [
+        "SENT"
+      ],
       "internalDate": "1797228800000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "candidate@example.org" },
-          { "name": "Subject", "value": "Re: Next steps for Staff Backend Engineer" }
+          {
+            "name": "From",
+            "value": "candidate@example.org"
+          },
+          {
+            "name": "Subject",
+            "value": "Re: Next steps for Staff Backend Engineer"
+          }
         ],
         "body": {
           "text": "Thanks! Here is my availability: Tuesday 10am works for me. I will share the other details shortly."
@@ -232,18 +325,29 @@
     "expectedEventKind": "DOCUMENTS_REQUESTED",
     "expectedRuleKey": "documents-requested-v1",
     "expectedAmbiguousDate": false,
-    "expectedRequests": ["document:portfolio", "document:other"],
+    "expectedRequests": [
+      "document:portfolio",
+      "document:other"
+    ],
     "context": {},
     "rawMessage": {
       "id": "m-h-10",
       "threadId": "t-h-10",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797232400000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "hr@cedarcloud.example" },
-          { "name": "Subject", "value": "Document checklist for Frontend Engineer" }
+          {
+            "name": "From",
+            "value": "hr@cedarcloud.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Document checklist for Frontend Engineer"
+          }
         ],
         "body": {
           "text": "Please upload your portfolio and send your transcripts before Friday."
@@ -257,24 +361,36 @@
     "expectedRuleKey": "interview-invited-v1",
     "expectedAmbiguousDate": false,
     "expectedDateKind": "EXACT_DATETIME",
-    "expectedRequests": ["interview:slot"],
+    "expectedRequests": [
+      "interview:slot"
+    ],
     "context": {},
     "rawMessage": {
       "id": "m-h-11",
       "threadId": "t-h-11",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797236000000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "talent@pinepeak.example" },
-          { "name": "Subject", "value": "Interview invitation - Systems Engineer" }
+          {
+            "name": "From",
+            "value": "talent@pinepeak.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Interview invitation - Systems Engineer"
+          }
         ],
         "body": {
           "text": "Your technical round is scheduled on Dec 18, 2026 at 10:30 AM +05:30. Please confirm the interview slot."
         }
       }
-    }
+    },
+    "expectedResolvedDate": "2026-12-18",
+    "expectedResolvedInstant": "2026-12-18T05:00:00.000Z"
   },
   {
     "id": "holdout-12-offer-you-an-interview",
@@ -287,19 +403,29 @@
     "rawMessage": {
       "id": "m-h-12",
       "threadId": "t-h-12",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797239600000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "hiring@silverlake.example" },
-          { "name": "Subject", "value": "Phone screen update" }
+          {
+            "name": "From",
+            "value": "hiring@silverlake.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Phone screen update"
+          }
         ],
         "body": {
           "text": "We are pleased to offer you an interview with Silverlake on Dec 21, 2026."
         }
       }
-    }
+    },
+    "expectedResolvedDate": "2026-12-21",
+    "expectedResolvedInstant": null
   },
   {
     "id": "holdout-13-interview-ambiguous",
@@ -311,13 +437,21 @@
     "rawMessage": {
       "id": "m-h-13",
       "threadId": "t-h-13",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797243200000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "recruiting@harbor.example" },
-          { "name": "Subject", "value": "Schedule a call for Product Engineer" }
+          {
+            "name": "From",
+            "value": "recruiting@harbor.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Schedule a call for Product Engineer"
+          }
         ],
         "body": {
           "text": "We would like to schedule a technical round early next week. Let us know what works."
@@ -331,24 +465,38 @@
     "expectedRuleKey": "interview-rescheduled-v1",
     "expectedAmbiguousDate": false,
     "expectedDateKind": "EXACT_DATETIME",
-    "expectedRequests": ["interview:slot"],
-    "context": { "knownThread": true },
+    "expectedRequests": [
+      "interview:slot"
+    ],
+    "context": {
+      "knownThread": true
+    },
     "rawMessage": {
       "id": "m-h-14",
       "threadId": "t-h-11",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797246800000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "talent@pinepeak.example" },
-          { "name": "Subject", "value": "Rescheduled interview round" }
+          {
+            "name": "From",
+            "value": "talent@pinepeak.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Rescheduled interview round"
+          }
         ],
         "body": {
           "text": "Your interview round has been rescheduled to Dec 19, 2026 at 3:00 PM Asia/Kolkata. Please confirm the new slot."
         }
       }
-    }
+    },
+    "expectedResolvedDate": "2026-12-19",
+    "expectedResolvedInstant": "2026-12-19T09:30:00.000Z"
   },
   {
     "id": "holdout-15-interview-cancelled",
@@ -356,17 +504,27 @@
     "expectedRuleKey": "interview-cancelled-v1",
     "expectedAmbiguousDate": false,
     "expectedRequests": [],
-    "context": { "knownThread": true },
+    "context": {
+      "knownThread": true
+    },
     "rawMessage": {
       "id": "m-h-15",
       "threadId": "t-h-15",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797250400000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "hr@monolith.example" },
-          { "name": "Subject", "value": "Update on today's interview" }
+          {
+            "name": "From",
+            "value": "hr@monolith.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Update on today's interview"
+          }
         ],
         "body": {
           "text": "Unfortunately the interview scheduled for today is cancelled while we finalize panelists."
@@ -380,24 +538,36 @@
     "expectedRuleKey": "assessment-requested-v1",
     "expectedAmbiguousDate": false,
     "expectedDateKind": "DATE_ONLY",
-    "expectedRequests": ["assessment:main"],
+    "expectedRequests": [
+      "assessment:main"
+    ],
     "context": {},
     "rawMessage": {
       "id": "m-h-16",
       "threadId": "t-h-16",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797254000000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "assessments@ashford.example" },
-          { "name": "Subject", "value": "Coding test invitation" }
+          {
+            "name": "From",
+            "value": "assessments@ashford.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Coding test invitation"
+          }
         ],
         "body": {
           "text": "Complete your HackerRank online assessment by Dec 20, 2026."
         }
       }
-    }
+    },
+    "expectedResolvedDate": "2026-12-20",
+    "expectedResolvedInstant": null
   },
   {
     "id": "holdout-17-offer-received",
@@ -406,23 +576,35 @@
     "expectedAmbiguousDate": false,
     "expectedDateKind": "DATE_ONLY",
     "expectedRequests": [],
-    "context": { "knownThread": true },
+    "context": {
+      "knownThread": true
+    },
     "rawMessage": {
       "id": "m-h-17",
       "threadId": "t-h-17",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797257600000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "people@vertex.example" },
-          { "name": "Subject", "value": "Formal offer for Senior Engineer" }
+          {
+            "name": "From",
+            "value": "people@vertex.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Formal offer for Senior Engineer"
+          }
         ],
         "body": {
           "text": "We are pleased to offer you the position of Senior Engineer. Please review your formal offer letter by Dec 24, 2026."
         }
       }
-    }
+    },
+    "expectedResolvedDate": "2026-12-24",
+    "expectedResolvedInstant": null
   },
   {
     "id": "holdout-18-rejection-no-followup",
@@ -431,17 +613,27 @@
     "expectedAmbiguousDate": false,
     "expectedNoFollowUp": true,
     "expectedRequests": [],
-    "context": { "knownThread": true },
+    "context": {
+      "knownThread": true
+    },
     "rawMessage": {
       "id": "m-h-18",
       "threadId": "t-h-18",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797261200000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "talent@granite.example" },
-          { "name": "Subject", "value": "Application status" }
+          {
+            "name": "From",
+            "value": "talent@granite.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Application status"
+          }
         ],
         "body": {
           "text": "Unfortunately we are not moving forward with your application. Please do not follow up on this mailbox."
@@ -459,13 +651,21 @@
     "rawMessage": {
       "id": "m-h-19",
       "threadId": "t-h-19",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797264800000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "hiring@redwood.example" },
-          { "name": "Subject", "value": "Regarding your interview" }
+          {
+            "name": "From",
+            "value": "hiring@redwood.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Regarding your interview"
+          }
         ],
         "body": {
           "text": "We will not be scheduling an interview at this time."
@@ -483,14 +683,25 @@
     "rawMessage": {
       "id": "m-h-20",
       "threadId": "t-h-20",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797268400000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "recruiter@meadow.example" },
-          { "name": "Auto-Submitted", "value": "auto-replied" },
-          { "name": "Subject", "value": "Out of office: Re: Interview" }
+          {
+            "name": "From",
+            "value": "recruiter@meadow.example"
+          },
+          {
+            "name": "Auto-Submitted",
+            "value": "auto-replied"
+          },
+          {
+            "name": "Subject",
+            "value": "Out of office: Re: Interview"
+          }
         ],
         "body": {
           "text": "I am out of office on annual leave until Monday. You can view my signature Calendly link once I return."
@@ -508,13 +719,21 @@
     "rawMessage": {
       "id": "m-h-21",
       "threadId": "t-h-21",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797272000000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "mailer-daemon@googlemail.com" },
-          { "name": "Subject", "value": "Delivery Status Notification (Failure)" }
+          {
+            "name": "From",
+            "value": "mailer-daemon@googlemail.com"
+          },
+          {
+            "name": "Subject",
+            "value": "Delivery Status Notification (Failure)"
+          }
         ],
         "body": {
           "text": "550 5.1.1 Address not found: jobs@closed-domain.example."
@@ -531,14 +750,25 @@
     "rawMessage": {
       "id": "m-h-22",
       "threadId": "t-h-22",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797275600000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "digest@careersweekly.example" },
-          { "name": "List-Unsubscribe", "value": "<mailto:unsub@careersweekly.example>" },
-          { "name": "Subject", "value": "Top interview preparation tips and weekly jobs" }
+          {
+            "name": "From",
+            "value": "digest@careersweekly.example"
+          },
+          {
+            "name": "List-Unsubscribe",
+            "value": "<mailto:unsub@careersweekly.example>"
+          },
+          {
+            "name": "Subject",
+            "value": "Top interview preparation tips and weekly jobs"
+          }
         ],
         "body": {
           "text": "Prepare for your interview with these top job picks this week."
@@ -555,13 +785,21 @@
     "rawMessage": {
       "id": "m-h-23",
       "threadId": "t-h-23",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797279200000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "billing@cloudhost.example" },
-          { "name": "Subject", "value": "Monthly invoice receipt" }
+          {
+            "name": "From",
+            "value": "billing@cloudhost.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Monthly invoice receipt"
+          }
         ],
         "body": {
           "text": "Your December statement is ready for download."
@@ -575,17 +813,27 @@
     "expectedRuleKey": "unknown-relevant-v1",
     "expectedAmbiguousDate": false,
     "expectedRequests": [],
-    "context": { "knownThread": true },
+    "context": {
+      "knownThread": true
+    },
     "rawMessage": {
       "id": "m-h-24",
       "threadId": "t-h-24",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797282800000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "coordinator@kestrel.example" },
-          { "name": "Subject", "value": "Re: Intro" }
+          {
+            "name": "From",
+            "value": "coordinator@kestrel.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Re: Intro"
+          }
         ],
         "body": {
           "text": "Checking whether you saw my note earlier today."
@@ -599,21 +847,214 @@
     "expectedRuleKey": "interview-invited-v1",
     "expectedAmbiguousDate": true,
     "expectedDateKind": "AMBIGUOUS_DATETIME",
-    "expectedRequests": ["interview:slot"],
+    "expectedRequests": [
+      "interview:slot"
+    ],
     "context": {},
     "rawMessage": {
       "id": "m-h-25",
       "threadId": "t-h-25",
-      "labelIds": ["INBOX"],
+      "labelIds": [
+        "INBOX"
+      ],
       "internalDate": "1797286400000",
       "payload": {
         "mimeType": "text/plain",
         "headers": [
-          { "name": "From", "value": "talent@pinepeak.example" },
-          { "name": "Subject", "value": "Interview invitation - Security Engineer" }
+          {
+            "name": "From",
+            "value": "talent@pinepeak.example"
+          },
+          {
+            "name": "Subject",
+            "value": "Interview invitation - Security Engineer"
+          }
         ],
         "body": {
           "text": "Your panel round is on Dec 23, 2026 at 11:00 AM IST. Please confirm the interview slot."
+        }
+      }
+    },
+    "expectedResolvedDate": "2026-12-23",
+    "expectedResolvedInstant": null
+  },
+  {
+    "id": "holdout-26-invalid-calendar",
+    "expectedEventKind": "INTERVIEW_INVITED",
+    "expectedRuleKey": "interview-invited-v1",
+    "expectedAmbiguousDate": true,
+    "expectedDateKind": "AMBIGUOUS_DATETIME",
+    "expectedResolvedDate": null,
+    "expectedResolvedInstant": null,
+    "expectedRequests": [
+      "interview:slot"
+    ],
+    "context": {},
+    "rawMessage": {
+      "id": "m-h-26",
+      "threadId": "t-h-26",
+      "labelIds": [
+        "INBOX"
+      ],
+      "internalDate": "1797236000000",
+      "payload": {
+        "mimeType": "text/plain",
+        "headers": [
+          {
+            "name": "From",
+            "value": "talent@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": "Interview invitation - Engineer"
+          }
+        ],
+        "body": {
+          "text": "Your technical round is scheduled on 2026-02-30T11:00:00Z. Please confirm the interview slot."
+        }
+      }
+    }
+  },
+  {
+    "id": "holdout-27-competing-dates",
+    "expectedEventKind": "INTERVIEW_INVITED",
+    "expectedRuleKey": "interview-invited-v1",
+    "expectedAmbiguousDate": true,
+    "expectedDateKind": "AMBIGUOUS_DATETIME",
+    "expectedResolvedDate": null,
+    "expectedResolvedInstant": null,
+    "expectedRequests": [
+      "interview:slot"
+    ],
+    "context": {},
+    "rawMessage": {
+      "id": "m-h-27",
+      "threadId": "t-h-27",
+      "labelIds": [
+        "INBOX"
+      ],
+      "internalDate": "1797236000000",
+      "payload": {
+        "mimeType": "text/plain",
+        "headers": [
+          {
+            "name": "From",
+            "value": "talent@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": "Interview invitation - Engineer"
+          }
+        ],
+        "body": {
+          "text": "You applied on Dec 1, 2026. Your technical round is scheduled on Dec 20, 2026 at 11 AM UTC. Please confirm the interview slot."
+        }
+      }
+    }
+  },
+  {
+    "id": "holdout-28-dst-gap",
+    "expectedEventKind": "INTERVIEW_INVITED",
+    "expectedRuleKey": "interview-invited-v1",
+    "expectedAmbiguousDate": true,
+    "expectedDateKind": "AMBIGUOUS_DATETIME",
+    "expectedResolvedDate": null,
+    "expectedResolvedInstant": null,
+    "expectedRequests": [
+      "interview:slot"
+    ],
+    "context": {},
+    "rawMessage": {
+      "id": "m-h-28",
+      "threadId": "t-h-28",
+      "labelIds": [
+        "INBOX"
+      ],
+      "internalDate": "1797236000000",
+      "payload": {
+        "mimeType": "text/plain",
+        "headers": [
+          {
+            "name": "From",
+            "value": "talent@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": "Interview invitation - Engineer"
+          }
+        ],
+        "body": {
+          "text": "Your technical round is scheduled on March 8, 2026 at 2:30 AM America/New_York. Please confirm the interview slot."
+        }
+      }
+    }
+  },
+  {
+    "id": "holdout-29-dst-fold",
+    "expectedEventKind": "INTERVIEW_INVITED",
+    "expectedRuleKey": "interview-invited-v1",
+    "expectedAmbiguousDate": true,
+    "expectedDateKind": "AMBIGUOUS_DATETIME",
+    "expectedResolvedDate": null,
+    "expectedResolvedInstant": null,
+    "expectedRequests": [
+      "interview:slot"
+    ],
+    "context": {},
+    "rawMessage": {
+      "id": "m-h-29",
+      "threadId": "t-h-29",
+      "labelIds": [
+        "INBOX"
+      ],
+      "internalDate": "1797236000000",
+      "payload": {
+        "mimeType": "text/plain",
+        "headers": [
+          {
+            "name": "From",
+            "value": "talent@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": "Interview invitation - Engineer"
+          }
+        ],
+        "body": {
+          "text": "Your technical round is scheduled on November 1, 2026 at 1:30 AM America/New_York. Please confirm the interview slot."
+        }
+      }
+    }
+  },
+  {
+    "id": "holdout-30-negative-outbound",
+    "expectedEventKind": "FOLLOWUP_SENT",
+    "expectedRuleKey": "sent-followup-v1",
+    "expectedResolvedKeys": [],
+    "context": {
+      "knownThread": true
+    },
+    "rawMessage": {
+      "id": "m-h-30",
+      "threadId": "t-h-30",
+      "labelIds": [
+        "SENT"
+      ],
+      "internalDate": "1797236000000",
+      "payload": {
+        "mimeType": "text/plain",
+        "headers": [
+          {
+            "name": "From",
+            "value": "applicant@example.test"
+          },
+          {
+            "name": "Subject",
+            "value": "Following up on my application"
+          }
+        ],
+        "body": {
+          "text": "I have not attached my resume and I am not available yet. Following up on my application."
         }
       }
     }

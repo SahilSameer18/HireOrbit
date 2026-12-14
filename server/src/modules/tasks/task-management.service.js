@@ -20,10 +20,12 @@ export function createTaskService({ db, coverageService }) {
     }
 
     const rows = await db.prisma.actionTask.findMany({
-      where: { AND: [
-        { userId, state: query.state, type: query.type, applicationId: query.applicationId },
-        cursorCondition(query.cursor),
-      ] },
+      where: {
+        AND: [
+          { userId, state: query.state, type: query.type, applicationId: query.applicationId },
+          cursorCondition(query.cursor),
+        ],
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: query.limit + 1,
     });
@@ -37,35 +39,45 @@ export function createTaskService({ db, coverageService }) {
   async function today({ userId }) {
     const now = new Date();
 
-    return db.prisma.$transaction(async (tx) => {
-      const user = await tx.user.findUnique({ where: { id: userId }, select: { timezone: true } });
+    return db.prisma.$transaction(
+      async (tx) => {
+        const user = await tx.user.findUnique({
+          where: { id: userId },
+          select: { timezone: true },
+        });
 
-      if (!user) {
-        throw new NotFoundError();
-      }
-
-      const tasks = await tx.actionTask.findMany({
-        where: { userId, state: 'OPEN' },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        include: { application: { select: { id: true, company: true, roleTitle: true, stage: true } } },
-      });
-      const groups = { overdue: [], due: [], upcoming: [], confirmDetails: [], unscheduled: [] };
-
-      for (const task of tasks) {
-        const bucket = taskBucket(task, now);
-
-        if (task.type === 'CONFIRM_DETAILS') {
-          groups.confirmDetails.push(publicTask(task));
-        } else {
-          groups[bucket].push(publicTask(task));
+        if (!user) {
+          throw new NotFoundError();
         }
-      }
 
-      const pendingReviewCount = await tx.reviewItem.count({ where: { userId, state: 'PENDING' } });
-      const coverage = await coverageService.get({ userId }, tx);
+        const tasks = await tx.actionTask.findMany({
+          where: { userId, state: 'OPEN' },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          include: {
+            application: { select: { id: true, company: true, roleTitle: true, stage: true } },
+          },
+        });
+        const groups = { overdue: [], due: [], upcoming: [], confirmDetails: [], unscheduled: [] };
 
-      return { asOf: now, timezone: user.timezone, groups, pendingReviewCount, coverage };
-    }, { isolationLevel: 'RepeatableRead', timeout: 20_000 });
+        for (const task of tasks) {
+          const bucket = taskBucket(task, now);
+
+          if (task.type === 'CONFIRM_DETAILS') {
+            groups.confirmDetails.push(publicTask(task));
+          } else {
+            groups[bucket].push(publicTask(task));
+          }
+        }
+
+        const pendingReviewCount = await tx.reviewItem.count({
+          where: { userId, state: 'PENDING' },
+        });
+        const coverage = await coverageService.get({ userId }, tx);
+
+        return { asOf: now, timezone: user.timezone, groups, pendingReviewCount, coverage };
+      },
+      { isolationLevel: 'RepeatableRead', timeout: 20_000 },
+    );
   }
 
   /** Apply a done/cancel/snooze action once, cancel stale reminder generations, and retain actual deadlines. */
@@ -79,8 +91,11 @@ export function createTaskService({ db, coverageService }) {
 
       const now = new Date();
       const targetState = action === 'done' ? 'DONE' : 'CANCELLED';
-      const repeatedSnooze = action === 'snooze' && task.state === 'OPEN' &&
-        task.remindAt?.toISOString() === remindAt && task.generation === expectedGeneration + 1;
+      const repeatedSnooze =
+        action === 'snooze' &&
+        task.state === 'OPEN' &&
+        task.remindAt?.toISOString() === remindAt &&
+        task.generation === expectedGeneration + 1;
 
       if ((action !== 'snooze' && task.state === targetState) || repeatedSnooze) {
         return {
@@ -117,6 +132,16 @@ export function createTaskService({ db, coverageService }) {
         where: { id_userId: { id, userId } },
         data: updates,
       });
+
+      if (task.conversationRequestId && action !== 'snooze') {
+        await tx.conversationRequest.updateMany({
+          where: { id: task.conversationRequestId, userId, state: 'OPEN' },
+          data: {
+            state: action === 'done' ? 'RESOLVED' : 'CANCELLED',
+            version: { increment: 1 },
+          },
+        });
+      }
 
       if (action === 'snooze') {
         await queueTaskReminder(tx, updated);

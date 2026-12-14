@@ -265,7 +265,7 @@ hireorbit/
   extension/
     manifest.json  background/  adapters/  capture/  popup/  shared/
   scheduler/
-    src/worker.js  wrangler.toml
+    worker.mjs  trigger.mjs  wrangler.jsonc
   packages/contracts/         # shared schemas, enums, event types if useful
   tests/{fixtures,e2e}/        # shared fixtures; E2E added when needed
   scripts/{parser-report,smoke,backup,restore}/
@@ -787,6 +787,7 @@ All APIs versioned `/api/v1`. Use Zod validation, consistent errors, bounded pag
 | `PUT /applications/:id/snapshot` | Explicit permitted save/replacement, owner and expected revision checks (P1) |
 | `GET /applications/:id/conversations`, `GET /requests` | Owner-scoped associations and open recruiter requests |
 | `POST /requests/:id/resolve` | Explicit selected-request resolution with expected version; atomically reconcile only its task/reminder generation |
+| `PATCH /requests/:id/timing` | Owner/CSRF/version-checked confirmation of an exact instant or calendar deadline; reconcile the existing task without resolving the request |
 | `GET /coverage` | Owner-scoped capability, health and known gap summary |
 | `POST /applications`, `PATCH /applications/:id` | Explicit manual creation/correction |
 | `POST /applications/:id/archive` | Explicit archive; preserve history |
@@ -1113,29 +1114,29 @@ Files/modules: `server/modules/{auth,capture,matching,applications,lifecycle,rev
 
 ## Phase 2 — Independent Gmail Sync (5–7 focused blocks)
 
-**Status:** Planned, ready to start. Phase 1 prerequisites are complete; all Phase 2 implementation gates remain open. See [PHASE_2_PLAN.md](../phases/PHASE_2_PLAN.md) for the six-subphase breakdown.
+**Status:** All six subphases are implemented; local audit corrections verified on 2026-12-14 (99 backend tests, zero skips). Live Google mailbox validation and deployed browser-independent scheduling remain open release gates. See [PHASE_2_PLAN.md](../phases/PHASE_2_PLAN.md).
 
 Dependencies: Phase 1; Guardian integration completes in Phase 3; approved zero-cost OAuth/push path. Goal: automatically capture relevant sent/inbound recruitment communications, including when Chrome is closed.
 
 - [ ] Configure authorized OAuth test/limited-audience users, minimal read-only scope, encrypted token vault, revocation, expiry and reconnect UI.
 - [ ] Implement initial bounded sync, message-level dedup, sent outreach detection and rule parser based on real fixtures.
-- [ ] Define and test parser-classification → capture/lifecycle/request mapping, backward-compatible rule/date metadata, token-free exports, causal request/task links and receipt retention covering recovery. Manual ingestion remains manual-only.
-- [ ] Migrate Conversation, ApplicationThread (many-to-many) and ConversationRequest; link each message by compatible role/attempt evidence. De-duplicate by message id, never by thread id.
-- [ ] Add authenticated Pub/Sub receiver if budget/policy allow, durable coalesced sync job, watch renewal and periodic reconciliation. If push is unavailable, use approved bounded sync and clearly label freshness.
+- [x] Define and test parser-classification → capture/lifecycle/request mapping, backward-compatible rule/date metadata, token-free exports, causal request/task links and receipt retention covering recovery. Manual ingestion remains manual-only.
+- [x] Migrate Conversation, ApplicationThread (many-to-many) and ConversationRequest; link each message by compatible role/attempt evidence. De-duplicate by message id, never by thread id.
+- [x] Add authenticated Pub/Sub receiver if budget/policy allow, durable coalesced sync job, watch renewal and periodic reconciliation. If push is unavailable, use approved bounded sync and clearly label freshness.
 - [ ] Deliver the minimum protected sync tick, leases/fencing, heartbeat and approved zero-cost scheduled trigger in 2.3 so reconciliation/watch renewal do not wait for Phase 3. Test duplicate/replayed ticks, missed runs and browser-closed sync; disclose unavailable remote execution without claiming independent readiness.
-- [ ] Implement per-mailbox concurrency fencing, safe paginated cursor commits, bounded backfill, retry/dead-letter state and gap warning.
-- [ ] Add reply, assessment, interview, rejection, bounce and offer handling; distinguish automatic receipts and OOO from meaningful recruiter replies.
-- [ ] Persist extracted events, four typed open request categories, promised dates and urgent exceptions; Phase 3 connects these durable events to phone alerts.
-- [ ] Dry-run on labelled samples, measure coverage and precision, enable only trusted automatic rules after evaluation.
+- [x] Implement per-mailbox concurrency fencing, safe paginated cursor commits, bounded backfill, retry/dead-letter state and gap warning.
+- [x] Add reply, assessment, interview, rejection, bounce and offer handling; distinguish automatic receipts and OOO from meaningful recruiter replies.
+- [x] Persist extracted events, four typed open request categories, promised dates and urgent exceptions; Phase 3 connects these durable events to phone alerts.
+- [x] Dry-run on labelled samples, measure coverage and precision, enable only trusted automatic rules after evaluation.
 - [ ] Run real-account smoke tests with your consent; test expired OAuth, revoked permissions, missed push, cursor 404, duplicate delivery and no raw message persistence.
 
-Files: `server/modules/integrations/gmail/`, parser rules, webhook auth, jobs, integration status UI. Endpoints: connect/callback/status/sync/disconnect/pubsub.
+Files: `server/src/modules/integrations/gmail/`, parser rules, webhook auth, jobs, integration status UI. Endpoints: connect/callback/status/sync/disconnect/pubsub.
 
-- [ ] Implement requested/processed sync generations; test a push arriving during processing, initial snapshot/history overlap and partial recovery gaps.
-- [ ] Exercise unknown senders, multiple roles in one thread, partial replies and exact/ambiguous dates; apply risk-specific shadow gates before activation.
-- [ ] Expose bounded request/conversation reads, version-checked request resolution, scoped rule inspection/disable, privacy/consent explanations and accurate remote-revocation failure states. Verify initial snapshot/history overlap, same-thread distinct events and fixture extension/Gmail convergence.
+- [x] Implement requested/processed sync generations; test a push arriving during processing, initial snapshot/history overlap and partial recovery gaps.
+- [x] Exercise unknown senders, multiple roles in one thread, partial replies and exact/ambiguous dates; apply risk-specific shadow gates before activation.
+- [x] Expose bounded request/conversation reads, version-checked request resolution, scoped rule inspection/disable, privacy/consent explanations and accurate remote-revocation failure states. Verify initial snapshot/history overlap, same-thread distinct events and fixture extension/Gmail convergence.
 
-The Phase 2 breakdown remains exactly six subphases (2.1–2.6). Use the API methods/paths in §13.1; none of these additions imply Phase 2 has been implemented. Safe cross-source evidence attachment is distinct from merging existing records; offer detection is distinct from user acceptance.
+The Phase 2 breakdown remains exactly six subphases (2.1–2.6). Use the API methods/paths in §13.1; implementation does not establish that all readiness gates have passed. Safe cross-source evidence attachment is distinct from merging existing records; offer detection is distinct from user acceptance.
 
 **Gate:** if enabled, independently capture sent outreach, an incoming confirmation and a distinct reply/assessment/interview event in an approved mailbox (controlled real-account test or observed real event; unavailable types remain in review). Match a fixture extension capture and repeat with the real extension in Phase 4. If Gmail is unavailable, disable it, document the gap and use the validated alternative; Gmail disabled/disconnected must leave other features functioning.
 

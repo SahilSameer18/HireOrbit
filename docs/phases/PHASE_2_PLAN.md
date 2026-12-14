@@ -5,7 +5,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 **Goal:** Automatically capture relevant sent outreach and inbound recruitment emails—including while Chrome is closed—through an independent, revocable `gmail.readonly` adapter without persisting raw email bodies or creating any dependency that breaks Phase 1 when Gmail is disabled.  
 **Estimated effort:** 5–7 focused blocks (Checkpoint 2 track after Phase 1 gate sign-off).  
-**Status:** Ready to start — Phase 1 prerequisites verified on 2026-12-13; Phase 2 implementation has not started.
+**Status:** In progress — Subphases 2.1 and 2.2 completed and verified on 2026-12-14; Subphases 2.3–2.6 not started.
 
 **Execution boundary:** Exactly six subphases, 2.1–2.6. The contracts and checks below belong within those subphases; they do not introduce additional phases. Subphase 2.3 delivers the minimum independent Gmail sync runner/scheduled trigger. Phase 3 extends that runner for Guardian policies and notification delivery.
 
@@ -19,7 +19,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ---
 
-## Subphase 2.1 — Phase 2 Database Schema & Token Crypto Vault *(Not started)*
+## Subphase 2.1 — Phase 2 Database Schema & Token Crypto Vault *(Completed — 2026-12-14)*
 
 **Scope:** Migrate only the tables required for Gmail connections, multi-role threads, typed open requests, and rule preferences, and add authenticated encryption for OAuth refresh tokens.
 
@@ -41,15 +41,15 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Generate and apply migration `phase2_gmail_conversations` against Neon `DIRECT_URL`.
    - Unit test AES-256-GCM encryption/decryption (tamper, wrong AAD/userId, key version mismatch) and test account export/deletion cleanup across the new Phase 2 tables in PostgreSQL.
 
-### Deliverable & Exit Check
-- [ ] AES-256-GCM encrypt/decrypt helpers implemented with random nonces, AAD binding, and key-version checks; zero tokens written to logs.
-- [ ] Phase 2 Prisma migration applied cleanly to Neon; `npx prisma migrate status` up to date.
-- [ ] Owner isolation and Phase 1 account export/deletion still pass cleanly with the new tables present.
-- [ ] Tests cover nullable application requests, causal uniqueness, task ownership, OAuth attempt expiry/replay, receipt retention, and export exclusion of all token/state/PKCE material. Account deletion fences a simulated in-flight sync and removes the new owned records without touching another owner.
+### Deliverable & Exit Check *(Verified 2026-12-14)*
+- [x] AES-256-GCM encrypt/decrypt helpers implemented with random nonces, AAD binding, and key-version checks; zero tokens written to logs.
+- [x] Phase 2 Prisma migration (`20261214104600_phase2_gmail_conversations`, with active-mailbox partial unique index) applied cleanly to Neon; `npx prisma migrate status` up to date.
+- [x] Owner isolation and Phase 1 account export/deletion still pass cleanly with the new tables present.
+- [x] Tests cover nullable application requests, causal uniqueness, task ownership, OAuth attempt expiry/replay, receipt retention, and export exclusion of all token/state/PKCE material. Account deletion fences a simulated in-flight sync and removes the new owned records without touching another owner.
 
 ---
 
-## Subphase 2.2 — Gmail OAuth Flow, Revocation & Integration Endpoints *(Not started)*
+## Subphase 2.2 — Gmail OAuth Flow, Revocation & Integration Endpoints *(Completed — 2026-12-14)*
 
 **Scope:** Implement server-side `gmail.readonly` OAuth connect, callback, status, revocation/disconnect, and expiry tracking strictly isolated from core Phase 1 tracking.
 
@@ -69,12 +69,12 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 4. **Module enablement & safety checks:**
    - Ensure `GMAIL_ENABLED=false` disables Gmail routes cleanly while all Phase 1 functionality and `/coverage` remain intact.
 
-### Deliverable & Exit Check
-- [ ] OAuth state/PKCE validation rejects expired, replayed, cross-user, or mismatched-redirect callbacks.
-- [ ] Disconnect revokes tokens, clears stored credentials, and aborts/fences stale in-flight sync commits.
-- [ ] Provider revocation failure still disconnects locally, removes credentials, and shows the unresolved remote-revocation result. Concurrent reconnect/callback cannot restore an invalidated generation; denied consent and callbacks without a usable refresh token have explicit recoverable states.
-- [ ] Integration status surfaces 7-day Testing-mode token expiry warnings and `CoverageGap` states accurately.
-- [ ] `node scripts/static-checks.mjs` confirms zero Gmail send/compose APIs or raw mail logging.
+### Deliverable & Exit Check *(Verified 2026-12-14; mocked Google OAuth HTTP in integration tests)*
+- [x] OAuth state/PKCE validation rejects expired, replayed, cross-user, or mismatched-redirect callbacks.
+- [x] Disconnect revokes tokens, clears stored credentials, and aborts/fences stale in-flight sync commits.
+- [x] Provider revocation failure still disconnects locally, removes credentials, and shows the unresolved remote-revocation result. Concurrent reconnect/callback cannot restore an invalidated generation; denied consent and callbacks without a usable refresh token have explicit recoverable states.
+- [x] Integration status surfaces 7-day Testing-mode token expiry warnings and `CoverageGap` states accurately.
+- [x] `node scripts/static-checks.mjs` confirms zero Gmail send/compose APIs or raw mail logging.
 
 ---
 

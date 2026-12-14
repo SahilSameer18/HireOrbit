@@ -202,6 +202,36 @@ enum BotActionType {
   SKIP_TASK
 }
 
+enum IntegrationKind {
+  GMAIL
+}
+
+enum IntegrationStatus {
+  CONNECTED
+  EXPIRED
+  REVOKED
+  DISCONNECTED
+  ERROR
+}
+
+enum RemoteRevokeStatus {
+  NOT_APPLICABLE
+  REVOKED
+  FAILED
+}
+
+enum ThreadAssociationState {
+  CANDIDATE
+  CONFIRMED
+  REJECTED
+}
+
+enum ConversationRequestState {
+  OPEN
+  RESOLVED
+  CANCELLED
+}
+
 model User {
   id           String   @id @default(cuid())
   email        String   @unique
@@ -211,20 +241,26 @@ model User {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  sessions           Session[]
-  applications       Application[]
-  contacts           Contact[]
-  captureEvents      CaptureEvent[]
-  sourceReceipts     SourceReceipt[]
-  touchpoints        Touchpoint[]
-  applicationEvents  ApplicationEvent[]
-  companyAliases     CompanyAlias[]
-  reviewItems        ReviewItem[]
-  actionTasks        ActionTask[]
-  notificationOutbox NotificationOutbox[]
-  coverageGaps       CoverageGap[]
-  botActions         BotAction[]
-  auditLogs          AuditLog[]
+  sessions               Session[]
+  applications           Application[]
+  contacts               Contact[]
+  captureEvents          CaptureEvent[]
+  sourceReceipts         SourceReceipt[]
+  touchpoints            Touchpoint[]
+  applicationEvents      ApplicationEvent[]
+  companyAliases         CompanyAlias[]
+  reviewItems            ReviewItem[]
+  actionTasks            ActionTask[]
+  notificationOutbox     NotificationOutbox[]
+  coverageGaps           CoverageGap[]
+  botActions             BotAction[]
+  auditLogs              AuditLog[]
+  integrationConnections IntegrationConnection[]
+  gmailConnections       GmailConnection[]
+  oAuthAttempts          OAuthAttempt[]
+  conversations          Conversation[]
+  conversationRequests   ConversationRequest[]
+  automationPreferences  AutomationPreference[]
 }
 
 model Invite {
@@ -247,8 +283,10 @@ model Session {
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  oAuthAttempts OAuthAttempt[]
 
+  @@unique([id, userId])
   @@index([userId, expiresAt])
 }
 
@@ -273,11 +311,13 @@ model Application {
   updatedAt            DateTime         @updatedAt
   archivedAt           DateTime?
 
-  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  contacts    ApplicationContact[]
-  touchpoints Touchpoint[]
-  events      ApplicationEvent[]
-  tasks       ActionTask[]
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  contacts             ApplicationContact[]
+  touchpoints          Touchpoint[]
+  events               ApplicationEvent[]
+  tasks                ActionTask[]
+  applicationThreads   ApplicationThread[]
+  conversationRequests ConversationRequest[]
 
   @@unique([id, userId])
   @@index([userId, stage, archivedAt])
@@ -300,10 +340,11 @@ model Contact {
   createdAt  DateTime    @default(now())
   updatedAt  DateTime    @updatedAt
 
-  user         User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  applications ApplicationContact[]
-  touchpoints  Touchpoint[]
-  tasks        ActionTask[]
+  user                 User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  applications         ApplicationContact[]
+  touchpoints          Touchpoint[]
+  tasks                ActionTask[]
+  conversationRequests ConversationRequest[]
 
   @@unique([id, userId])
   @@index([userId, companyKey])
@@ -397,10 +438,12 @@ model ApplicationEvent {
   previousStage  ApplicationStage?
   newStage       ApplicationStage?
 
-  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
-  application  Application   @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Cascade)
-  captureEvent CaptureEvent? @relation(fields: [captureEventId, userId], references: [id, userId], onDelete: NoAction)
+  user                User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application         Application         @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Cascade)
+  captureEvent        CaptureEvent?       @relation(fields: [captureEventId, userId], references: [id, userId], onDelete: NoAction)
+  threadEvidenceLinks ApplicationThread[]
 
+  @@unique([id, userId])
   @@unique([userId, applicationId, causalKey])
   @@index([userId, applicationId, occurredAt])
 }
@@ -439,34 +482,37 @@ model ReviewItem {
 }
 
 model ActionTask {
-  id            String          @id @default(cuid())
-  userId        String
-  applicationId String?
-  contactId     String?
-  type          ActionTaskType
-  logicalKey    String
-  title         String
-  dueAt         DateTime?
-  dueDate       DateTime?       @db.Date
-  remindAt      DateTime?
-  timezone      String          @default("Asia/Kolkata")
-  state         ActionTaskState @default(OPEN)
-  generation    Int             @default(1)
-  originEventId String?
-  policyKey     String
-  completedAt   DateTime?
-  createdAt     DateTime        @default(now())
-  updatedAt     DateTime        @updatedAt
+  id                    String          @id @default(cuid())
+  userId                String
+  applicationId         String?
+  contactId             String?
+  conversationRequestId String?
+  type                  ActionTaskType
+  logicalKey            String
+  title                 String
+  dueAt                 DateTime?
+  dueDate               DateTime?       @db.Date
+  remindAt              DateTime?
+  timezone              String          @default("Asia/Kolkata")
+  state                 ActionTaskState @default(OPEN)
+  generation            Int             @default(1)
+  originEventId         String?
+  policyKey             String
+  completedAt           DateTime?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
 
-  user        User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
-  application Application?         @relation(fields: [applicationId, userId], references: [id, userId], onDelete: NoAction)
-  contact     Contact?             @relation(fields: [contactId, userId], references: [id, userId], onDelete: NoAction)
-  outboxItems NotificationOutbox[]
+  user                User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application         Application?         @relation(fields: [applicationId, userId], references: [id, userId], onDelete: NoAction)
+  contact             Contact?             @relation(fields: [contactId, userId], references: [id, userId], onDelete: NoAction)
+  conversationRequest ConversationRequest? @relation(fields: [conversationRequestId, userId], references: [id, userId], onDelete: NoAction)
+  outboxItems         NotificationOutbox[]
 
   @@unique([id, userId])
   @@unique([userId, logicalKey, generation])
   @@index([userId, state, dueAt])
   @@index([userId, state, dueDate])
+  @@index([userId, conversationRequestId])
 }
 
 model NotificationOutbox {
@@ -580,4 +626,156 @@ model AuditLog {
 
   @@index([userId, createdAt])
   @@index([userId, entityType, entityId])
+}
+
+model IntegrationConnection {
+  id                 String             @id @default(cuid())
+  userId             String
+  kind               IntegrationKind
+  externalAccountKey String
+  status             IntegrationStatus  @default(CONNECTED)
+  generation         Int                @default(1)
+  lastAttemptAt      DateTime?
+  lastSuccessAt      DateTime?
+  lastErrorCode      String?
+  coverageStart      DateTime?
+  expiresAt          DateTime?
+  disconnectedAt     DateTime?
+  remoteRevokeStatus RemoteRevokeStatus @default(NOT_APPLICABLE)
+  remoteRevokedAt    DateTime?
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+
+  user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  gmailConnection GmailConnection?
+  conversations   Conversation[]
+
+  @@unique([id, userId])
+  @@unique([userId, kind, externalAccountKey])
+  @@index([kind, externalAccountKey, status])
+  @@index([userId, kind, status])
+}
+
+model GmailConnection {
+  connectionId          String    @id
+  userId                String
+  encryptedRefreshToken String?
+  keyVersion            Int       @default(1)
+  historyId             String?
+  watchExpiresAt        DateTime?
+  syncGeneration        Int       @default(1)
+  requestedGeneration   Int       @default(0)
+  processedGeneration   Int       @default(0)
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  user       User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection IntegrationConnection @relation(fields: [connectionId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([connectionId, userId])
+  @@index([userId])
+}
+
+model OAuthAttempt {
+  id                    String          @id @default(cuid())
+  userId                String
+  sessionId             String
+  kind                  IntegrationKind @default(GMAIL)
+  stateHash             String          @unique
+  encryptedPkceVerifier String?
+  keyVersion            Int             @default(1)
+  redirectUri           String
+  targetConnectionId    String?
+  connectionGeneration  Int?
+  expiresAt             DateTime
+  consumedAt            DateTime?
+  createdAt             DateTime        @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([expiresAt])
+}
+
+model Conversation {
+  id               String   @id @default(cuid())
+  userId           String
+  connectionId     String
+  externalThreadId String
+  lastMessageAt    DateTime
+  version          Int      @default(1)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  user               User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection         IntegrationConnection @relation(fields: [connectionId, userId], references: [id, userId], onDelete: Cascade)
+  applicationThreads ApplicationThread[]
+  requests           ConversationRequest[]
+
+  @@unique([id, userId])
+  @@unique([userId, connectionId, externalThreadId])
+  @@index([userId, lastMessageAt])
+}
+
+model ApplicationThread {
+  userId           String
+  applicationId    String
+  conversationId   String
+  associationState ThreadAssociationState @default(CONFIRMED)
+  evidenceEventId  String?
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+
+  application   Application       @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Cascade)
+  conversation  Conversation      @relation(fields: [conversationId, userId], references: [id, userId], onDelete: Cascade)
+  evidenceEvent ApplicationEvent? @relation(fields: [evidenceEventId, userId], references: [id, userId], onDelete: NoAction)
+
+  @@id([applicationId, conversationId])
+  @@index([userId, conversationId, associationState])
+}
+
+model ConversationRequest {
+  id                String                   @id @default(cuid())
+  userId            String
+  conversationId    String
+  applicationId     String?
+  contactId         String?
+  requestKind       RequestKind
+  originEventId     String
+  requestKey        String
+  state             ConversationRequestState @default(OPEN)
+  actualDueAt       DateTime?
+  dueDate           DateTime?                @db.Date
+  timezone          String                   @default("Asia/Kolkata")
+  promisedDate      DateTime?                @db.Date
+  resolutionEventId String?
+  version           Int                      @default(1)
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
+
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  conversation Conversation @relation(fields: [conversationId, userId], references: [id, userId], onDelete: Cascade)
+  application  Application? @relation(fields: [applicationId, userId], references: [id, userId], onDelete: NoAction)
+  contact      Contact?     @relation(fields: [contactId, userId], references: [id, userId], onDelete: NoAction)
+  tasks        ActionTask[]
+
+  @@unique([id, userId])
+  @@unique([userId, conversationId, originEventId, requestKey])
+  @@index([userId, state, actualDueAt])
+  @@index([userId, state, dueDate])
+}
+
+model AutomationPreference {
+  id        String   @id @default(cuid())
+  userId    String
+  ruleKey   String
+  enabled   Boolean  @default(true)
+  config    Json     @default("{}")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, ruleKey])
 }

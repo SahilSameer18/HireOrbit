@@ -38,8 +38,13 @@ import { createTaskRouter } from './modules/tasks/task.routes.js';
 import { createAccountService } from './modules/auth/account.service.js';
 import { createAccountController } from './modules/auth/account.controller.js';
 import { createAccountRouter } from './modules/auth/account.routes.js';
+import { createGmailOAuthClient } from './modules/integrations/gmail/gmail.client.js';
+import { createGmailService } from './modules/integrations/gmail/gmail.service.js';
+import { createGmailController } from './modules/integrations/gmail/gmail.controller.js';
+import { createGmailRouter } from './modules/integrations/gmail/gmail.routes.js';
 import { createHealthController } from './observability/health.controller.js';
 import { createHealthRouter } from './observability/health.routes.js';
+import { createSecretBox } from './shared/crypto.js';
 import { createLogger } from './shared/logger.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -49,7 +54,7 @@ const __dirname = path.dirname(__filename);
  * Create the configured Express application.
  * Keeps same-origin static SPA serving optional when client/dist exists.
  */
-export function createApp({ env, logger, db = null } = {}) {
+export function createApp({ env, logger, db = null, gmailClient = null } = {}) {
   if (!env) {
     throw new Error('createApp requires an env configuration object');
   }
@@ -116,9 +121,30 @@ export function createApp({ env, logger, db = null } = {}) {
     const auditService = createAuditService({ db });
     const applicationService = createApplicationService({ db, captureService });
     const contactService = createContactService({ db });
-    const coverageService = createCoverageService({ db });
+    const coverageService = createCoverageService({ db, env });
     const taskService = createTaskService({ db, coverageService });
-    const accountService = createAccountService({ db });
+    const authLimiter = createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 20);
+
+    let gmailService = null;
+
+    if (env.GMAIL_ENABLED) {
+      const secretBox = createSecretBox({
+        key: env.TOKEN_ENCRYPTION_KEY,
+        keyVersion: env.TOKEN_KEY_VERSION,
+      });
+      gmailService = createGmailService({
+        db,
+        env,
+        gmailClient: gmailClient || createGmailOAuthClient(),
+        secretBox,
+        logger,
+      });
+    }
+
+    const accountService = createAccountService({
+      db,
+      revokeProviderTokens: gmailService ? gmailService.revokeEncryptedTokenForDeletion : null,
+    });
 
     app.use('/api/v1', createCaptureRouter({
       ...guards,
@@ -160,6 +186,14 @@ export function createApp({ env, logger, db = null } = {}) {
       reauthLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 5),
       controller: createAccountController({ accountService, isProduction: env.NODE_ENV === 'production' }),
     }));
+
+    if (gmailService) {
+      app.use('/api/v1', createGmailRouter({
+        ...guards,
+        authLimiter,
+        controller: createGmailController({ gmailService, appOrigin: env.APP_ORIGIN }),
+      }));
+    }
   }
 
   // Never let SPA fallback swallow unknown /api routes (§15.2).

@@ -1,4 +1,5 @@
 import { hashToken } from '../../shared/crypto.js';
+import { computeReceiptExpiry } from '../../shared/retention.js';
 import { withOwnerTransaction } from '../../shared/transaction.js';
 import { ConflictError, NotFoundError } from '../../utils/errors.js';
 import { applyCapture, lifecycleEvent, prepareIdentity } from '../applications/application.service.js';
@@ -134,7 +135,13 @@ export function createCaptureService({ db }) {
         },
       });
 
-      await tx.sourceReceipt.create({ data: { ...receiptKey, disposition: 'RECEIVED' } });
+      await tx.sourceReceipt.create({
+        data: {
+          ...receiptKey,
+          disposition: 'RECEIVED',
+          expiryAt: computeReceiptExpiry({ now }),
+        },
+      });
 
       const incoming = { ...identity, kind: envelope.kind, occurredAt: envelope.occurredAt };
       let match;

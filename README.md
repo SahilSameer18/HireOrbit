@@ -4,7 +4,7 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 complete. The React client includes private authentication, Today, applications/detail, review, Quick Capture, settings, and coverage. The approved Architectural design uses pearl surfaces, ink controls, and locally hosted Aspekta typography. The PostgreSQL suite and the browser invite → capture → review → task → undo → export exit flow passed. Gmail sync and notification delivery remain later phases.
+**Status:** Phase 1 complete; Phase 2 Subphases 2.1–2.2 complete (schema, AES-256-GCM vault, and `gmail.readonly` OAuth/status/sync-trigger/disconnect backend). Sync execution, Pub/Sub, deterministic parser, Gmail Settings UI, and notification delivery remain pending (Subphases 2.3–2.6 and Phase 3+).
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
@@ -31,7 +31,7 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 66 backend tests passed against the configured PostgreSQL
+- Current verification: 71 backend tests passed against the configured PostgreSQL
   database, with no skips, plus 9 client tests. Client lint/build/formatting, Prisma validation, static
   checks, and 6 Gmail spike tests passed. The updated GitHub CI run was not observed.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
@@ -202,7 +202,26 @@ an overdue deadline stays visible on Today. Public task responses return date-on
 outbox generations are fenced; Phase 3 adds notification delivery and policies.
 
 Account deletion rejects notifications/jobs in flight, removes owned jobs/rules/
-invitations which do not cascade, then deletes the owner and cascading records in
-one transaction. Export covers the current schema; future integrations must extend
-both export and revocation/deletion. Existing account/session secrets are never
-part of the export. No migrations or dependencies were added in 1.5.
+invitations which do not cascade, fences integrations, then deletes the owner and
+cascading records in one transaction before attempting external provider token
+revocation. Export covers the Phase 1 and non-secret Phase 2 schema and excludes
+password hashes, session hashes, encrypted refresh tokens, and OAuth/PKCE attempts.
+
+## Gmail OAuth Foundation (Subphases 2.1–2.2)
+
+- Requires `GMAIL_ENABLED=true`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
+  `GOOGLE_REDIRECT_URI`, and a 32-byte `TOKEN_ENCRYPTION_KEY`. When
+  `GMAIL_ENABLED=false` (default), Gmail integration routes remain disabled and
+  Phase 1 tracking operates independently.
+- Endpoints (mounted only when `GMAIL_ENABLED=true`):
+  - `POST /api/v1/integrations/gmail/connect` — starts session-bound PKCE +
+    state flow and returns `authUrl` + upfront consent disclosure.
+  - `GET /api/v1/integrations/gmail/callback` — validates session & single-use
+    state, exchanges code outside DB locks, encrypts refresh token with
+    purpose/owner/connection AAD, and redirects to `/settings/coverage`.
+  - `GET /api/v1/integrations/gmail/status` — returns owner connection health,
+    Testing-mode expiry warnings, and open gaps without credentials.
+  - `POST /api/v1/integrations/gmail/:id/sync` — bumps `requestedGeneration`,
+    queues coalesced `GMAIL_SYNC` job, returns `202`.
+  - `DELETE /api/v1/integrations/gmail/:id` — wipes local encrypted tokens,
+    fences queued/stale work, and reports Google revocation status separately.

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isIP } from 'node:net';
+import { parseEncryptionKey } from '../shared/crypto.js';
 
 const trustedProxyList = z.string().trim().default('')
   .transform((value) => value === '' ? [] : value.split(',').map((entry) => entry.trim()))
@@ -54,6 +55,38 @@ const envSchema = z
     MAX_SYNC_MESSAGES_PER_RUN: z.coerce.number().int().min(1).max(500).default(100),
   })
   .superRefine((cfg, ctx) => {
+    if (cfg.TOKEN_ENCRYPTION_KEY) {
+      try {
+        parseEncryptionKey(cfg.TOKEN_ENCRYPTION_KEY);
+      } catch (err) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['TOKEN_ENCRYPTION_KEY'],
+          message: err.message,
+        });
+      }
+    }
+
+    if (cfg.GOOGLE_REDIRECT_URI) {
+      try {
+        const redirectUrl = new URL(cfg.GOOGLE_REDIRECT_URI);
+
+        if (!['http:', 'https:'].includes(redirectUrl.protocol) || redirectUrl.hash || redirectUrl.username || redirectUrl.password) {
+          ctx.addIssue({
+            code: 'custom',
+            path: ['GOOGLE_REDIRECT_URI'],
+            message: 'GOOGLE_REDIRECT_URI must be an http/https URL without credentials or fragments',
+          });
+        }
+      } catch {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['GOOGLE_REDIRECT_URI'],
+          message: 'GOOGLE_REDIRECT_URI must be a valid URL',
+        });
+      }
+    }
+
     // Fail fast if an optional module is explicitly enabled without its required secrets.
     if (cfg.GMAIL_ENABLED) {
       if (!cfg.GOOGLE_CLIENT_ID || !cfg.GOOGLE_CLIENT_SECRET || !cfg.GOOGLE_REDIRECT_URI) {

@@ -250,3 +250,19 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
 - Verification for this documentation-only change: six-subphase/status/route
   consistency assertions, local link checks and Git whitespace review. Runtime
   tests were not rerun; no Phase 2 implementation or verification is claimed.
+
+## Subphases 2.1 & 2.2 Completed — Phase 2 Schema, Vault & Gmail OAuth Endpoints (2026-12-14)
+
+- **AES-256-GCM vault & logger/env hardening (`shared/crypto.js`, `shared/logger.js`, `config/env.js`):**
+  - Added versioned authenticated encryption (`encryptSecret`, `decryptSecret`, `createSecretBox`) with 12-byte random nonces and mandatory purpose/context AAD binding (`(userId, connectionId)` for refresh tokens and `(userId, attemptId)` for PKCE verifiers).
+  - Validated `TOKEN_ENCRYPTION_KEY` (32-byte hex or base64/base64url) and `GOOGLE_REDIRECT_URI` (http/https without credentials or fragments) in `env.js`, and added PKCE/OAuth secret redaction paths to `logger.js`.
+- **Phase 2 schema migration & account boundaries (`prisma/schema.prisma`, `shared/retention.js`, `auth/account.service.js`):**
+  - Applied migration `20261214104600_phase2_gmail_conversations` adding `IntegrationConnection`, `GmailConnection`, `OAuthAttempt`, `Conversation`, `ApplicationThread`, `ConversationRequest`, and `AutomationPreference`, owner-aware `ActionTask -> ConversationRequest` linkage, and a partial unique index enforcing single active owner claims per `(kind, externalAccountKey)`.
+  - Added bounded `SourceReceipt` 90-day retention helpers (`retention.js`) and wired `capture.service.js` to set receipt expiry on insert.
+  - Updated `account.service.js` to allowlist-export non-secret Phase 2 metadata (omitting `encryptedRefreshToken` and `oAuthAttempt`), fence connections and delete owned records atomically before invoking external provider token revocation outside DB transactions.
+- **Gmail OAuth, status, sync trigger & disconnect (`modules/integrations/gmail/`, `middleware/validate.js`, `coverage/coverage.service.js`, `app.js`):**
+  - Implemented `gmail.client.js` (`gmail.readonly` + `users/me/profile` + `oauth2.googleapis.com/revoke`), `gmail.validation.js`, `gmail.service.js`, `gmail.controller.js`, and `gmail.routes.js`.
+  - Added CSRF-protected `POST /integrations/gmail/connect`, session-verified `GET /integrations/gmail/callback` (atomic single-use `OAuthAttempt` consumption + external token exchange outside locks + `302` redirect without secrets/state), `GET /integrations/gmail/status`, `POST /integrations/gmail/:id/sync` (`202` after coalesced `Job` + `requestedGeneration` bump), and `DELETE /integrations/gmail/:id` (token wipe, generation fencing, and external revocation with explicit failure disclosure).
+  - Kept Gmail endpoints unmounted when `GMAIL_ENABLED=false` while extending `coverage.service.js` to report real owner `IntegrationConnection` health and expiry warnings when connected.
+- **Verified:** all **71/71 backend tests passed against Neon PostgreSQL with zero skips** (including `crypto.test.js`, `phase2-schema.integration.test.js`, and `gmail-oauth.integration.test.js` with mocked Google OAuth HTTP); **9/9 client tests**, warning-free client lint, Prettier check, Vite build, **6/6 Gmail spike tests**, Prisma validate/migrate status (`2 migrations`, up to date), and `node scripts/static-checks.mjs` passed.
+- **Remaining limitations:** Gmail OAuth integration tests mocked Google's token/profile/revoke HTTP endpoints via injectable `fetchImpl` rather than executing live Google OAuth consent; Gmail sync execution (`2.3`), deterministic mail parser (`2.4`), conversation/request APIs (`2.5`), holdout evaluation & Gmail Settings UI (`2.6`), and GitHub Actions execution remain pending/unobserved.

@@ -82,7 +82,7 @@ HireOrbit/
 │   ├── server.js                       [Day 1: HTTP boot + graceful shutdown]
 │   ├── prisma.config.js                [exists: migration CLI configuration]
 │   ├── test/                           [exists: backend unit/HTTP and Postgres integration tests]
-│   ├── prisma/                         [exists: schema.prisma + Phase 1 migration]
+│   ├── prisma/                         [exists: schema.prisma + Phase 1 & 2 migrations]
 │   └── src/
 │       ├── app.js                      [Day 1: Express + same-origin client/dist serving]
 │       ├── config/
@@ -93,7 +93,8 @@ HireOrbit/
 │       ├── shared/                     [exists: logger, db, crypto, normalizers, transaction]
 │       │   ├── logger.js               [exists: Pino logger with secret/mail redaction]
 │       │   ├── db.js                   [exists: Prisma 7 + pg driver adapter]
-│       │   ├── crypto.js               [exists: opaque tokens & SHA-256 hashing]
+│       │   ├── crypto.js               [exists: opaque tokens, SHA-256 hashing & AES-256-GCM vault]
+│       │   ├── retention.js            [exists: bounded receipt/audit/oauth retention cleanup]
 │       │   ├── normalizers.js          [exists: pure URL/company/role keys]
 │       │   ├── transaction.js          [exists: owner-scoped advisory transaction lock]
 │       │   └── pagination.js           [exists: pure keyset cursor parsing/results]
@@ -119,7 +120,7 @@ HireOrbit/
 │           ├── notifications/          [Phase 3: NotificationOutbox & delivery receipts]
 │           ├── analytics/              [Phase 7: basic counts & outreach templates]
 │           └── integrations/           [Phase 2–5: external I/O only -> hands raw data to capture/]
-│               ├── gmail/              [Phase 2: OAuth, Pub/Sub, history.list, transient parser]
+│               ├── gmail/              [Phase 2: 2.2 OAuth/disconnect/status complete; 2.3–2.4 sync/parser pending]
 │               ├── telegram/           [Phase 3: pairing, BotAction callbacks, commands]
 │               ├── extension/          [Phase 4: pairing codes & scoped tokens]
 │               └── calendar/           [Phase 5: optional .ics export]
@@ -225,3 +226,17 @@ HireOrbit/
   timestamp precision, and safe external URLs. Prettier supplies consistent spacing.
 - Phase 1 browser exit checks are complete; see the existing Phase 1 plan and
   development log for verification evidence and later-phase boundaries.
+
+## Subphases 2.1–2.2 Implemented Boundaries
+
+- `shared/crypto.js` & `shared/retention.js`: AES-256-GCM purpose/context-bound
+  token encryption and bounded `SourceReceipt`/`OAuthAttempt`/`AuditLog` cleanup.
+- `prisma/schema.prisma`: Phase 2 tables (`IntegrationConnection`,
+  `GmailConnection`, `OAuthAttempt`, `Conversation`, `ApplicationThread`,
+  `ConversationRequest`, `AutomationPreference`) plus owner-aware task linkage.
+- `auth/account.service.js`: allowlisted Phase 2 exports (no refresh tokens or
+  `OAuthAttempt` state) and fenced deletion with out-of-transaction revocation.
+- `modules/integrations/gmail/`: separated `gmail.client.js`,
+  `gmail.validation.js`, `gmail.service.js`, `gmail.controller.js`, and
+  `gmail.routes.js`, mounted in `app.js` only when `GMAIL_ENABLED=true`. Sync
+  workers, Pub/Sub webhook, parser, conversation APIs, and UI remain 2.3–2.6.

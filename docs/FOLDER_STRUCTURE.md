@@ -3,7 +3,7 @@
 Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
 Naming: **HireOrbit** | Shared package (when needed): `@hireorbit/contracts` | Tagline: *"You apply. HireOrbit tracks. You act when something needs attention."*
 
-**Current state:** Phase 1 is complete. Phase 2 is planned and has not started. Entries marked with a future phase are proposed locations, not existing files or folders; `exists` marks implemented paths.
+**Current state:** Phase 1 and Phase 2 core are implemented locally; external verification gates remain open. Phase 3 is planned, with spike review started but live Telegram/hosting feasibility unverified. Entries marked with a future phase are proposed locations, not existing files or folders; `exists` marks implemented paths.
 
 > **Rule:** Add folders only when their phase begins. Do not pre-create empty Phase 1+ module scaffolds during Phase 0.
 
@@ -34,9 +34,9 @@ HireOrbit/
 ├── spikes/                             [Day 1 / Phase 0 throwaway experiments only]
 │   ├── README.md
 │   ├── gmail-scope/                    [metadata vs. readonly check]
-│   ├── telegram/                       [bot pairing & phone alert test]
-│   ├── scheduler/                      [external cron + cold-start test]
-│   └── extension/                      [minimal MV3 quick-capture prototype]
+│   ├── telegram/                       [exists: standalone feasibility CLI and synthetic tests]
+│   ├── scheduler/                      [empty placeholder: hosted measurements pending]
+│   └── extension/                      [empty placeholder: Phase 4 experiment pending]
 │
 ├── tests/
 │   ├── fixtures/

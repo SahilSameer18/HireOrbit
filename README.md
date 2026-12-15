@@ -10,6 +10,7 @@ Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
 - Phase 1 plan (6 subphases): [docs/phases/PHASE_1_PLAN.md](docs/phases/PHASE_1_PLAN.md)
 - Phase 2 plan and open verification gates: [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
+- Phase 3 plan (6 subphases, planned): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
 - Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
 - Target folder structure: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
 - Phase 0 spikes: [spikes/README.md](spikes/README.md)
@@ -33,6 +34,7 @@ npm run dev
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
 - Current verification: 99 backend tests passed against configured PostgreSQL with zero skips; 11 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, six Gmail spike tests, and Prisma schema/migration checks passed. Route rendering was verified with real synthetic-account API responses. Final interactive browser verification was blocked by the browser runtime; live Google and deployed cron execution remain unverified.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
+- Telegram feasibility spike: see [commands and verification limits](spikes/README.md#telegram-commands-repository-root). Runs separately with application Telegram disabled; production delivery remains planned.
 
 Proxy trust is disabled by default. When deploying behind a reverse proxy, set
 `TRUST_PROXY` to its actual comma-separated IP addresses or CIDR ranges. Avoid

@@ -331,3 +331,33 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
 - Implemented dependency-free signed trigger/local CLI and Cloudflare config; checked current provider documentation. No external service/account/deployment was created. The user confirmed no deployed backend or Cloudflare setup.
 - Verification: full backend suite 99/99 passed against PostgreSQL with REQUIRE_DB_TESTS=1, zero skips. Client 11/11, lint, format check and build passed; parser 30/30, spike 6/6, static checks, Prisma validation and three-migration status passed. Render checks used actual API responses from the existing isolated synthetic account for Today, list/detail, Review, account/coverage, login and deadline dialog. Browser automation failed after reset, so final visual click-through was not completed.
 - Updated README, folder map, master plan and six-subphase plan. Only live Google OAuth/mailbox/PubSub and hosted browser-closed capture gates remain unverified; Phase 2 is locally implemented, not independently deployed/production signed off. No commit or push performed.
+
+
+## Phase 3 plan review corrections — 2026-12-15
+
+- Corrected the existing six-subphase plan and master contracts; no Phase 3 runtime implementation, migration, bot creation, messaging or deployment performed.
+- Specified single-owner transaction-aware actions with durable outcome receipts; provider acknowledgments/edits remain outside transactions. Added outbox crash/expired-lease recovery, worker/binding generation fencing, bounded retries/dead-letter handling, uncertain acceptance and correction semantics.
+- Made enqueueing atomic, reserved urgent dispatch budget, and specified owner-aware schema relations, update deduplication, pairing/session expiry and cleanup. Clarified confirmed-send counters, confirmed interview completion, promised dates, DST/quiet-hour behavior and existing preference key compatibility.
+- Aligned local-vs-hosted prerequisites, current five-minute trigger versus earlier cadence suggestion, cumulative watchdog budget, canonical privacy settings and Phase 5 /capture deferral. Checked official Telegram creation/API/webhook documentation; live feasibility remains unverified.
+- Documentation-only validation: reviewed diff, preserved exactly six subphases and unchecked implementation gates, checked local Markdown links. Application tests were not rerun because no application code changed. README reviewed; its existing planned Phase 3 link/status remains accurate. Folder structure unchanged.
+
+## Phase 3 kickoff — existing spike review — 2026-12-15
+
+- Inspected all spike files, prior Phase 0 decisions, the Phase 3.1 gate, and the existing scheduler implementation/configuration. Telegram, scheduler, and extension spike directories are empty placeholders; the earlier Telegram and hosting experiments were explicitly deferred, not completed.
+- Verified 8/8 local tests using `node --test spikes/gmail-scope/check-gmail.test.mjs server/test/scheduler-trigger.test.js`. This verifies six Gmail regression cases and two mocked scheduler-trigger tests, not real Telegram delivery, hosted cron, quotas, cold starts, or phone receipt.
+- Corrected the Phase 3.1 spike path to reuse the existing directories and root scheduler, documented remaining experiments in `spikes/README.md`, and corrected stale Phase 2 status/placeholder labels in the folder reference. README reviewed; no setup/status change required there.
+- No live Telegram request, message, webhook change, deployment, migration, or Phase 3 application implementation performed. Before live tests: replace the token exposed in chat, establish a consenting private test chat and HTTPS endpoint, then measure delivery/callback/webhook and hosted trigger behavior. Feasibility exit gates remain unchecked; optional watchdog remains deferred and no watchdog investigation time was spent.
+
+## Phase 3 kickoff — Telegram feasibility tooling — 2026-12-15
+
+- Added a dependency-free standalone spike and seven tests under `spikes/telegram/`. CLI modes check bot identity/webhook status, exercise an expiring private-chat Start link plus one synthetic message/button, or serve a bounded loopback secret-header probe. No application module, schema, migration, deployment, or integration enablement was added.
+- Polling refuses an existing webhook. Private-chat identity, random callback capability, message target, expiry and one-time consumption are checked in memory. This state is experimental and not durable production pairing/replay protection. Provider errors are sanitized, redirects refused, requests time-bounded, and ambiguous sends never automatically retried. No token, provider URL, chat identifier or raw update is logged; the user-facing one-time Start link is intentionally displayed for consent.
+- Verified 15/15 local tests: seven Telegram tests, six Gmail tests, two scheduler trigger tests. `node scripts/static-checks.mjs` and `git diff --check` passed. Checked current official Bot API documentation. Live read-only `getMe` and `getWebhookInfo` passed: bot verified, no configured webhook, zero pending updates at the check. Initial sandbox network attempt failed; network-enabled read-only retry succeeded.
+- Live private-chat exercise launched and awaits user Start/button interaction; no phone delivery or callback success is claimed without observed completion. Public HTTPS webhook delivery, cold-start/quota/cadence measurements and production durability remain open. The previously exposed token remains unchanged and still needs rotation through BotFather.
+- Updated spike usage, README, folder reference, and the existing six-subphase plan. Phase 3.1 exit gates remain unchecked; no commit or push performed.
+
+## Telegram live polling spike result — 2026-12-15
+
+- User supplied a successful `node spikes/telegram/check-telegram.mjs exercise` terminal run: one-time Start redeemed, synthetic message accepted by Telegram, and private-chat inline-button callback verified. No real application or task was modified.
+- Recorded this user-observed evidence in the spike README and Phase 3.1 plan. It does not prove public HTTPS webhook delivery, hosted scheduler reliability, cold-start latency, durable pairing/actions, or closed-browser production task delivery; those gates remain open.
+- Documentation-only follow-up; application tests were not rerun. README reviewed and remains accurate; no folder changes or new setup commands. Diff whitespace check passed.

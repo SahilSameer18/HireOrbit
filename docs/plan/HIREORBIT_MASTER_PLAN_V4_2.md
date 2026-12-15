@@ -16,7 +16,7 @@ This document **merges two earlier plans into one canonical specification**: *Hi
 
 **v4.1 revision (historical):** Added capture coverage, conversation intelligence, correction-driven recognition, versioned job descriptions, Telegram exception actions, optional independent monitoring and risk-specific gates.
 
-**v4.2 revision:** Supersedes v4.1. Retains the modular monolith, PostgreSQL durable jobs, optional Gmail, scoped Chrome capture and Telegram. Time-box discovery and optional scope, not correctness. Defer adaptive rule generation, JD versions/diffs and advanced conversation corrections; investigate the watchdog for at most two hours. Keep validated automatic recognition, independent action tasks and exception-only review. External source checks remain research references. Phase 1 code and browser verification are recorded in [PHASE_1_PLAN.md](../phases/PHASE_1_PLAN.md); production Gmail sync and notification delivery have not been implemented.
+**v4.2 revision:** Supersedes v4.1. Retains the modular monolith, PostgreSQL durable jobs, optional Gmail, scoped Chrome capture and Telegram. Time-box discovery and optional scope, not correctness. Defer adaptive rule generation, JD versions/diffs and advanced conversation corrections; investigate the watchdog for at most two hours. Keep validated automatic recognition, independent action tasks and exception-only review. External source checks remain research references. Phase 1 code and browser verification are recorded in [PHASE_1_PLAN.md](../phases/PHASE_1_PLAN.md); Phase 2 Gmail implementation is locally verified, while live Gmail/hosted execution remain unverified; Phase 3 notification delivery is planned, not implemented.
 
 **Product acceptance rule:** Optimize for zero routine logging and zero mandatory daily dashboard visits, while preserving accurate records and surfacing unknowns. A supported-source success rate alone is not proof of complete coverage. A rule that saves clicks but causes unsafe merges, incorrect deadlines or missed recruiter requests is not ready.
 
@@ -523,14 +523,14 @@ This is the canonical logical schema; migrate only the tables needed by each pha
 | `IntegrationConnection` | id, userId, kind, externalAccountKey, status, lastAttemptAt, lastSuccessAt, lastErrorCode, coverageStart, expiresAt | unique provider account per user, no silent overlap |
 | `GmailConnection` | connectionId, encryptedRefreshToken, keyVersion, historyId, watchExpiresAt, syncGeneration, requestedGeneration, processedGeneration | one-to-one integration; encrypted secrets |
 | `ExtensionInstallation` | connectionId, tokenHash, label, expiresAt, revokedAt | unique token hash; scoped actions |
-| `TelegramBinding` | userId, chatId, telegramUserId, status, pairedAt | unique chat/user binding; never use unverified chat IDs |
+| `TelegramBinding` | id, userId, owned connectionId, chatId/telegramUserId as strings, pairedAt, blockedAt | owner-aware FKs; unique active owner/chat/user identity; canonical status/generation from IntegrationConnection; privacy from User.settings |
 | `Job` | type, userId/connectionId, payloadIds, dedupKey, state, attempts, runAfter, leaseUntil, fenceToken | durable retry; due index and unique coalescing key |
 | `AutomationPreference` | userId, ruleKey, enabled, config | unique user/rule |
 | `RecognitionRule` (P0 config or minimal persisted registry) | ruleKey, version, ownerScope, eventKind, validatedConfig, state, qualityGateRef | one active version per scope/key; versioned manually authored rules and disable switch; no learned candidates in v1 |
 | `RuleFeedback` (P2 post-pilot only; no v1 migration) | proposed minimal structured correction reason, owner, rule version and event reference | no raw messages or cross-user learning; evaluate need/retention before implementation |
 | `CompanyAlias` (P0) | userId, aliasKey, confirmedCompanyKey, confirmedAt | unique owner/alias; explicit confirmation; conflicting mappings reviewed |
 | `CoverageGap` (minimal P0; detailed history P1) | userId, sourceKey, connectionId nullable, observedFrom, observedUntil nullable, reason, state | owner/source/state index; preserve unresolved gaps, no guessed missed counts; advanced merge/history deferred |
-| `BotAction` | userId, bindingId, actionType, targetId, expectedVersion, expiresAt, consumedAt | random short opaque ID, unique action identity; owner and binding checks; idempotent action receipt |
+| `BotAction` | userId, owned bindingId, bindingGeneration, actionType, targetId, expectedVersion, expiresAt, consumedAt, minimal outcome receipt | cryptographically random capability; owner/binding/generation checks; transactionally persisted replay result |
 | `EmailTemplate` | userId, name, subjectTemplate, bodyTemplate | user-authored template only; not imported email content |
 | `AuditLog` | userId, entityType/id, action, before/after allowed field diff, expectedVersion, revertedAt | minimal data; index user/time |
 
@@ -737,13 +737,13 @@ Commands: `/today`, `/followups`, `/interviews`, `/review`, `/status`, `/sync` (
 | Completed task | Done / snooze reminder | Actual deadline unchanged; warn if snooze exceeds it |
 | Source failure | Reconnect / view gap / request bounded sync | OAuth and sensitive details stay on authenticated web |
 
-Pairing, callback identity, expiry, version/generation and action consumption are checked atomically with the domain operation; replay returns the existing outcome or a stale-action message. Never trust a callback-provided user ID. Callback retry and Telegram message edits must not repeat business actions. If generic privacy mode is enabled, send only a generic action label and a safe authenticated deep link where context would expose private data. Explicitly opted-in detail mode can show only minimal company/role and confirmed time. Terminal rejection/offer decisions, sensitive edits and destructive operations remain in authenticated dashboard. Do not auto-send recruiter messages, apply or accept offers. Measure the share of necessary interactions completed without visiting the dashboard (eventual target 90% of eligible low-risk interactions).
+Pairing, callback identity, expiry, version/generation and action consumption are checked atomically with the domain operation; replay returns the existing outcome or a stale-action message. Never trust a callback-provided user ID. Callback retry and Telegram message edits must not repeat business actions. Use transaction-aware domain entry points under one owner transaction, persist action outcomes, and perform Telegram acknowledgments/edits only after commit outside database locks. Deduplicate webhook update IDs; a disconnect/re-pair invalidates old binding generations and buttons. If generic privacy mode is enabled, send only a generic action label and a safe authenticated deep link where context would expose private data. Explicitly opted-in detail mode can show only minimal company/role and confirmed time. Terminal rejection/offer decisions, sensitive edits and destructive operations remain in authenticated dashboard. Do not auto-send recruiter messages, apply or accept offers. Measure the share of necessary interactions completed without visiting the dashboard (eventual target 90% of eligible low-risk interactions).
 
 ## 12.2 Reliable-enough background processing on free services
 
 **Do not equate an installed extension, an in-memory interval, or a BullMQ queue with an always-on scheduler.** Free Render services can sleep after 15 minutes without inbound traffic [S12], so background work cannot depend solely on their uptime. Browser extension alarms run only under browser availability and may be delayed; they are not a replacement for server scheduling.
 
-Candidate deployment: one small Cloudflare Worker Cron Trigger periodically calls a protected internal due-work endpoint on the Express service. Use a schedule based on actual quota/cold-start measurements (start with 15–30 minute cadence; adjust if justified). Cloudflare supports Cron Triggers within plan limits [S13]. A run performs legitimate bounded due processing, not idle keep-alive pings. Confirm host policy, free quota and billing settings for all services; the architecture is conditional on an end-to-end spike in Phase 0. A single account's free instance-hours may already be consumed by other projects. Do not assume separate projects each get unlimited compute.
+Candidate deployment: one small Cloudflare Worker Cron Trigger periodically calls a protected internal due-work endpoint on the Express service. Use a schedule based on actual quota/cold-start measurements and the required urgent-alert latency. The implemented Phase 2 configuration currently declares five minutes; the earlier 15–30-minute suggestion is not an approved production cadence. Phase 3 feasibility must validate or adjust the actual configured schedule and record the decision. Cloudflare supports Cron Triggers within plan limits [S13]. A run performs legitimate bounded due processing, not idle keep-alive pings. Confirm host policy, free quota and billing settings for all services; the architecture is conditional on an end-to-end spike in Phase 0. A single account's free instance-hours may already be consumed by other projects. Do not assume separate projects each get unlimited compute.
 
 ```text
 Scheduled trigger (UTC)
@@ -760,7 +760,7 @@ Authenticate scheduler with a high-entropy secret stored in Worker/server secret
 
 ## 12.3 Notification delivery semantics
 
-- Insert outbox records in the same transaction as task creation/state updates. A due worker claims with lease and checks current task generation/preferences immediately before external send.
+- Insert eligible outbox records atomically with task/review changes; enqueueing is not best-effort. Claim/recover leases with fencing, renew valid leases and bound attempts/terminal failures. Re-check owned task/review version, current recipient binding generation and preferences before sending. Release locks before provider I/O and fence result commits; reserve urgent-drain time ahead of sync backfill.
 - Record provider accepted response and message ID; distinguish **queued**, **accepted by provider**, **failed**, **cancelled**. Accepted is not proof that a person saw the notification.
 - External send + local database commit are not atomic. If Telegram accepts a message and the process crashes before recording the result, a retry may duplicate the alert. Do not promise exactly-once external delivery. Dedup keys, leases, conservative retry and reconciliation minimize duplicates; generation validation prevents stale tasks from sending where possible. A notification already delivered cannot be unsent reliably.
 - Use delivery backoff, retry after provider throttling, attempt caps, durable error reason and user-visible degraded state. Do not send obsolete deadline reminders after expiry; send one overdue summary if appropriate. Never drop pending high-priority events merely because an interval was missed.
@@ -1142,7 +1142,7 @@ The Phase 2 breakdown remains exactly six subphases (2.1–2.6). Use the API met
 
 ## Phase 3 — Guardian and notification engine (5–7 focused blocks)
 
-Dependencies: Phase 1; can develop alongside Gmail or desktop capture after contracts stabilize. Goal: actually receive useful reminders, not just see due dates on a website.
+Dependencies: Phase 1 and the implemented Phase 2 job/capture contracts; local development does not require live Gmail. Goal: actually receive useful reminders, not just see due dates on a website. The detailed plan remains exactly six subphases (3.1–3.6): [PHASE_3_PLAN.md](../phases/PHASE_3_PLAN.md). Remote readiness remains gated on real hosting, bot pairing and controlled phone receipt.
 
 - [ ] Implement typed task rules for cold outreach, portal check-in, recruiter response, assessment, interview, reschedule/cancel and offer deadlines.
 - [ ] Add timezone/quiet hours, preference settings, priority ordering, confirmed versus ambiguous dates, snooze versus actual due date.
@@ -1152,7 +1152,7 @@ Dependencies: Phase 1; can develop alongside Gmail or desktop capture after cont
 - [ ] Implement concise urgent alerts and optional daily briefing. Do not send recruiter messages.
 - [ ] Test closed browser, missed schedules, reschedule race, 429, duplicate deliveries, expired leases and stale alerts.
 
-Files: `server/modules/{tasks,notifications,integrations/telegram}`, `server/jobs/`, `scheduler/`, Today/settings UI. Endpoints: task actions, notifications, bot pair/webhook, internal tick.
+Files: `server/src/modules/{tasks,notifications,integrations/telegram}`, `server/src/jobs/`, `scheduler/`, Today/settings UI. Endpoints: task actions, notifications, bot pair/webhook, internal tick.
 
 - [ ] Add conversation request resolution, promise/opt-out policies, grouped urgent actions and silent routine captures; verify no unnecessary dashboard approval.
 - [ ] Make capability, health and current gaps visible in Today and `/status` before the first personal release. Configure optional independent watchdog only if the two-hour Phase 0 spike proved feasibility and the schedule permits; otherwise record no remote-alert guarantee and use native phone calendar reminders. Keep primary heartbeat and recovery tests.
@@ -1611,3 +1611,8 @@ Additional implementation checks before enabling integrations: actual job-board 
 ---
 
 **Recommended repository location:** `docs/HIREORBIT_MASTER_PLAN.md` (this v4.2 file). Archive v4.1, v4.0 and both earlier source plans and keep §17 as the only canonical execution roadmap. Log actual changes, tests and trade-offs in `DEVLOG.md` rather than maintaining multiple plans.
+
+
+### Phase 3 contract clarification — 2026-12-15
+
+The planned migration adds owner/session-bound TelegramPairingAttempt and bounded TelegramUpdateReceipt retention; outbox binding ID/generation, owned ReviewItem/version, priority, fence token, readAt and DEAD_LETTER state; and the BotAction binding relation/outcome receipt. These are planned schema changes, not existing implemented fields. Telegram acceptance requires HTTP/API success (ok=true and a valid result identifier), and does not imply phone receipt. The watchdog investigation retains one cumulative two-hour optional budget across phases. Preferences keep existing quietHoursStart/quietHoursEnd and telegramPrivacyMode keys and add validated briefing/cadence/urgent-override defaults as specified in Phase 3.1.

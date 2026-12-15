@@ -3,6 +3,8 @@ export const REVIEW_AUDIT_RETENTION_DAYS = 30;
 export const OAUTH_ATTEMPT_TTL_MINUTES = 10;
 export const TELEGRAM_PAIRING_TTL_MINUTES = 10;
 export const TELEGRAM_RECEIPT_RETENTION_DAYS = 7;
+export const BOT_ACTION_MAX_TTL_HOURS = 48;
+export const BOT_ACTION_RECEIPT_RETENTION_DAYS = 7;
 
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 const MS_PER_MINUTE = 60 * 1000;
@@ -98,11 +100,21 @@ export async function purgeExpiredOperationalState(
       })
     : { count: 0 };
 
+  // Delete expired BotAction capability receipts past their 7-day idempotency retention horizon.
+  const botActionCutoff = new Date(now.getTime() - BOT_ACTION_RECEIPT_RETENTION_DAYS * MS_PER_DAY);
+  const botActionsDeleted = client.botAction
+    ? await purge(client.botAction, {
+        ...ownerFilter,
+        expiresAt: { lte: botActionCutoff },
+      })
+    : { count: 0 };
+
   return {
     oauthAttemptsDeleted: oauthDeleted.count,
     auditsDeleted: auditDeleted.count,
     receiptsDeleted: receiptDeleted.count,
     telegramPairingAttemptsDeleted: pairingDeleted.count,
     telegramUpdateReceiptsDeleted: telegramReceiptsDeleted.count,
+    botActionsDeleted: botActionsDeleted.count,
   };
 }

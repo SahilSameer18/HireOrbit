@@ -7,6 +7,7 @@ export function createSchedulerService({
   jobService,
   notificationDispatcher = null,
   handlers = {},
+  preNotificationHooks = [],
   preTickHooks = [],
   getScopeUserIds = null,
   logger = null,
@@ -37,6 +38,22 @@ export function createSchedulerService({
       deadLettered: 0,
       oldestNotificationDueSec: null,
     };
+
+    for (const hook of preNotificationHooks) {
+      try {
+        const result = await hook({ now, userIds, deadlineAt });
+
+        if (result && typeof result === 'object') {
+          Object.assign(preTickSummary, result);
+        }
+      } catch (err) {
+        maintenanceFailed += 1;
+        logger?.warn(
+          { errorCode: err?.code || 'PRE_NOTIFICATION_HOOK_FAILED' },
+          'Scheduler pre-notification hook failed',
+        );
+      }
+    }
 
     if (notificationDispatcher) {
       try {

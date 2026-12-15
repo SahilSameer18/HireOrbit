@@ -81,89 +81,96 @@ export function createTaskService({ db, coverageService }) {
     );
   }
 
-  /** Apply a done/cancel/snooze action once, cancel stale reminder generations, and retain actual deadlines. */
-  async function act({ userId, id, action, expectedGeneration, remindAt }) {
-    return withOwnerTransaction(db, userId, async (tx) => {
-      const task = await tx.actionTask.findFirst({ where: { id, userId } });
+  /** Apply a done/cancel/snooze action inside an existing owner transaction without nesting locks. */
+  async function actWithTx(
+    tx,
+    { userId, id, action, expectedGeneration, remindAt, now = new Date() },
+  ) {
+    const task = await tx.actionTask.findFirst({ where: { id, userId } });
 
-      if (!task) {
-        throw new NotFoundError();
-      }
+    if (!task) {
+      throw new NotFoundError();
+    }
 
-      const now = new Date();
-      const targetState = action === 'done' ? 'DONE' : 'CANCELLED';
-      const repeatedSnooze =
-        action === 'snooze' &&
-        task.state === 'OPEN' &&
-        task.remindAt?.toISOString() === remindAt &&
-        task.generation === expectedGeneration + 1;
+    const targetState = action === 'done' ? 'DONE' : 'CANCELLED';
+    const repeatedSnooze =
+      action === 'snooze' &&
+      task.state === 'OPEN' &&
+      task.remindAt?.toISOString() === remindAt &&
+      task.generation === expectedGeneration + 1;
 
-      if ((action !== 'snooze' && task.state === targetState) || repeatedSnooze) {
-        return {
-          task: publicTask(task),
-          duplicate: true,
-          snoozedPastDue: action === 'snooze' && snoozesPastDue(task, remindAt),
-        };
-      }
-
-      if (task.state !== 'OPEN' || task.generation !== expectedGeneration) {
-        throw new ConflictError('Task state or generation has changed');
-      }
-
-      if (action === 'snooze' && new Date(remindAt) <= now) {
-        throw new ValidationError('Snooze time must be in the future');
-      }
-
-      await assertNotSending(tx, userId, [task.id], { now });
-      await cancelPendingTaskNotifications(tx, userId, [task.id], { now });
-
-      const updates = { generation: { increment: 1 } };
-
-      if (action === 'snooze') {
-        updates.remindAt = new Date(remindAt);
-      } else {
-        updates.state = targetState;
-        updates.completedAt = action === 'done' ? now : null;
-      }
-
-      const updated = await tx.actionTask.update({
-        where: { id_userId: { id, userId } },
-        data: updates,
-      });
-
-      if (task.conversationRequestId && action !== 'snooze') {
-        await tx.conversationRequest.updateMany({
-          where: { id: task.conversationRequestId, userId, state: 'OPEN' },
-          data: {
-            state: action === 'done' ? 'RESOLVED' : 'CANCELLED',
-            version: { increment: 1 },
-          },
-        });
-      }
-
-      if (action === 'snooze') {
-        await queueTaskReminder(tx, updated);
-      }
-
-      await tx.auditLog.create({
-        data: {
-          userId,
-          entityType: 'TASK',
-          entityId: id,
-          action: `TASK_${action.toUpperCase()}`,
-          expectedVersion: updated.generation,
-          beforeDiff: snapshotTask(task),
-          afterDiff: snapshotTask(updated),
-        },
-      });
-
+    if ((action !== 'snooze' && task.state === targetState) || repeatedSnooze) {
       return {
-        task: publicTask(updated),
-        duplicate: false,
+        task: publicTask(task),
+        duplicate: true,
         snoozedPastDue: action === 'snooze' && snoozesPastDue(task, remindAt),
       };
+    }
+
+    if (task.state !== 'OPEN' || task.generation !== expectedGeneration) {
+      throw new ConflictError('Task state or generation has changed');
+    }
+
+    if (action === 'snooze' && new Date(remindAt) <= now) {
+      throw new ValidationError('Snooze time must be in the future');
+    }
+
+    await assertNotSending(tx, userId, [task.id], { now });
+    await cancelPendingTaskNotifications(tx, userId, [task.id], { now });
+
+    const updates = { generation: { increment: 1 } };
+
+    if (action === 'snooze') {
+      updates.remindAt = new Date(remindAt);
+    } else {
+      updates.state = targetState;
+      updates.completedAt = action === 'done' ? now : null;
+    }
+
+    const updated = await tx.actionTask.update({
+      where: { id_userId: { id, userId } },
+      data: updates,
     });
+
+    if (task.conversationRequestId && action !== 'snooze') {
+      await tx.conversationRequest.updateMany({
+        where: { id: task.conversationRequestId, userId, state: 'OPEN' },
+        data: {
+          state: action === 'done' ? 'RESOLVED' : 'CANCELLED',
+          version: { increment: 1 },
+        },
+      });
+    }
+
+    if (action === 'snooze') {
+      await queueTaskReminder(tx, updated);
+    }
+
+    await tx.auditLog.create({
+      data: {
+        userId,
+        entityType: 'TASK',
+        entityId: id,
+        action: `TASK_${action.toUpperCase()}`,
+        expectedVersion: updated.generation,
+        beforeDiff: snapshotTask(task),
+        afterDiff: snapshotTask(updated),
+      },
+    });
+
+    return {
+      task: publicTask(updated),
+      duplicate: false,
+      snoozedPastDue: action === 'snooze' && snoozesPastDue(task, remindAt),
+    };
   }
 
-  return { list, today, act };
+  /** Apply a done/cancel/snooze action once, cancel stale reminder generations, and retain actual deadlines. */
+  async function act({ userId, id, action, expectedGeneration, remindAt }) {
+    return withOwnerTransaction(db, userId, async (tx) =>
+      actWithTx(tx, { userId, id, action, expectedGeneration, remindAt }),
+    );
+  }
+
+  return { list, today, act, actWithTx };
 }

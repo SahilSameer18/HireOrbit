@@ -623,6 +623,7 @@ model BotAction {
   userId            String
   bindingId         String
   bindingGeneration Int           @default(1)
+  tokenHash         String        @unique
   actionType        BotActionType
   targetId          String
   expectedVersion   Int
@@ -637,6 +638,7 @@ model BotAction {
 
   @@index([userId, expiresAt])
   @@index([userId, bindingId, expiresAt])
+  @@index([expiresAt])
 }
 
 model AuditLog {

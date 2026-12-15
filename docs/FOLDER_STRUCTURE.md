@@ -318,4 +318,26 @@ HireOrbit/
   `notificationBacklog` + `TELEGRAM` health to `/coverage`.
 - `server/test/`: added `phase3-guardian-policy.test.js`,
   `phase3-schema.integration.test.js`, and `phase3-notifications.integration.test.js`.
+
+## Subphases 3.3–3.4 Implemented Boundaries
+
+- `server/prisma/schema.prisma` (`20261215123000_bot_action_token_hash`):
+  added `tokenHash @unique` and expiry indexing on `BotAction`; extended
+  `shared/retention.js` with 7-day `BotAction` capability cleanup.
+- `modules/integrations/telegram/`: separated `telegram.client.js`
+  (injectable redacted Bot API HTTP wrapper), `telegram.formatter.js`
+  (privacy-filtered `GENERIC` default vs. `MINIMAL_DETAILS` escaping and
+  `createTelegramTransport`), `telegram.auth.js` (`requireTelegramWebhookSecret`),
+  `telegram.validation.js`, `telegram.service.js`, `telegram.controller.js`,
+  `telegram.routes.js`, `telegram.commands.js`, and `telegram.callbacks.js`,
+  mounted in `app.js` only when `TELEGRAM_ENABLED=true`.
+- `tasks/task-management.service.js` & `review/review.service.js`: exported
+  transaction-aware `actWithTx` and `resolveWithTx` helpers so bot callbacks
+  compose single-transaction mutations without nesting `withOwnerTransaction`.
+- `guardian.policy.js`, `notification.intents.js`, `notification.dispatcher.js`,
+  & `scheduler.service.js`: added opt-in local-date `DAILY_BRIEFING` scheduling
+  via `preNotificationHooks` and dispatch-time summary/coverage enrichment.
+- `scripts/configure-telegram-webhook.mjs`: safe Bot API webhook registration/removal CLI.
+- `server/test/`: added `phase3-telegram.integration.test.js` and
+  `phase3-telegram-workflows.integration.test.js`.
   Real Telegram pairing/webhooks/commands (`3.3–3.4`) and UI (`3.5`) remain pending.

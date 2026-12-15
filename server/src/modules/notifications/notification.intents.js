@@ -1,4 +1,7 @@
-import { resolveGuardianPreferences } from './guardian.policy.js';
+import {
+  computeDailyBriefingSchedule,
+  resolveGuardianPreferences,
+} from './guardian.policy.js';
 
 const URGENT_TASK_TYPES = new Set([
   'INTERVIEW',
@@ -168,4 +171,117 @@ export async function cancelPendingTaskNotifications(tx, userId, taskIds, { now 
     },
     data: { state: 'CANCELLED', leaseUntil: null },
   });
+}
+
+/**
+ * Queue at most one IN_APP and (when actively paired) TELEGRAM daily briefing per owner and local calendar date.
+ */
+export async function enqueueDailyBriefingNotifications(tx, { user, now = new Date() }) {
+  if (!user) {
+    return { enqueued: 0 };
+  }
+
+  const prefs = resolveGuardianPreferences(user.settings);
+  const schedule = computeDailyBriefingSchedule({
+    userTimezone: user.timezone,
+    prefs,
+    now,
+  });
+
+  if (!schedule.eligible) {
+    return { enqueued: 0 };
+  }
+
+  const payload = {
+    briefingDate: schedule.dateKey,
+    privacyMode: prefs.telegramPrivacyMode,
+  };
+  let enqueued = 0;
+
+  const existingInApp = await tx.notificationOutbox.findUnique({
+    where: {
+      userId_dedupKey: {
+        userId: user.id,
+        dedupKey: `briefing:${user.id}:${schedule.dateKey}`,
+      },
+    },
+    select: { id: true },
+  });
+
+  if (!existingInApp) {
+    await tx.notificationOutbox.create({
+      data: {
+        userId: user.id,
+        priority: 'LOW',
+        type: 'DAILY_BRIEFING',
+        channel: 'IN_APP',
+        dedupKey: `briefing:${user.id}:${schedule.dateKey}`,
+        payload,
+        scheduledAt: schedule.scheduledAt,
+      },
+    });
+    enqueued += 1;
+  }
+
+  const binding = await findActiveTelegramBinding(tx, user.id);
+
+  if (binding) {
+    const existingTg = await tx.notificationOutbox.findUnique({
+      where: {
+        userId_dedupKey: {
+          userId: user.id,
+          dedupKey: `briefing:${user.id}:${schedule.dateKey}:tg`,
+        },
+      },
+      select: { id: true },
+    });
+
+    if (!existingTg) {
+      await tx.notificationOutbox.create({
+        data: {
+          userId: user.id,
+          bindingId: binding.id,
+          bindingGeneration: binding.connection.generation,
+          priority: 'LOW',
+          type: 'DAILY_BRIEFING',
+          channel: 'TELEGRAM',
+          dedupKey: `briefing:${user.id}:${schedule.dateKey}:tg`,
+          payload,
+          scheduledAt: schedule.scheduledAt,
+        },
+      });
+      enqueued += 1;
+    }
+  }
+
+  return { enqueued };
+}
+
+/**
+ * Reconcile today's opt-in daily briefings for scoped or opted-in owners during scheduler ticks.
+ */
+export async function scheduleDailyBriefings(db, { userIds = null, now = new Date() } = {}) {
+  const scopeFilter = Array.isArray(userIds) && userIds.length > 0 ? { id: { in: userIds } } : {};
+  const users = await db.prisma.user.findMany({
+    where: scopeFilter,
+    select: { id: true, timezone: true, settings: true },
+    take: 250,
+  });
+
+  let dailyBriefingsQueued = 0;
+
+  for (const user of users) {
+    const prefs = resolveGuardianPreferences(user.settings);
+
+    if (!prefs.dailyBriefingEnabled) {
+      continue;
+    }
+
+    const res = await db.prisma.$transaction((tx) =>
+      enqueueDailyBriefingNotifications(tx, { user, now }),
+    );
+    dailyBriefingsQueued += res.enqueued;
+  }
+
+  return { dailyBriefingsQueued };
 }

@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   addBusinessDaysInTimeZone,
+  computeDailyBriefingSchedule,
   computeTaskNotificationPlan,
   evaluateOutboxBeforeDispatch,
   isApplicationStale,
@@ -164,4 +165,44 @@ test('normalizeTelegramTransportResult handles accepted, rate-limited, blocked, 
     normalizeTelegramTransportResult({ status: 'PERMANENT_BLOCKED' }).status,
     'PERMANENT_BLOCKED',
   );
+});
+
+test('computeDailyBriefingSchedule and dispatch checks handle opt-in, DST spring-forward, and stale dates', () => {
+  const disabled = computeDailyBriefingSchedule({
+    userTimezone: 'America/New_York',
+    prefs: { dailyBriefingEnabled: false },
+    now: new Date('2026-03-08T12:00:00Z'),
+  });
+  assert.equal(disabled.eligible, false);
+
+  // Spring-forward nonexistent 02:30 in America/New_York shifts safely forward.
+  const dstGap = computeDailyBriefingSchedule({
+    userTimezone: 'America/New_York',
+    prefs: {
+      dailyBriefingEnabled: true,
+      dailyBriefingTime: '02:30',
+      quietHoursStart: '00:00',
+      quietHoursEnd: '00:00',
+    },
+    now: new Date('2026-03-08T06:00:00Z'),
+  });
+  assert.equal(dstGap.eligible, true);
+  assert.equal(dstGap.dateKey, '2026-03-08');
+  assert.ok(dstGap.scheduledAt >= new Date('2026-03-08T07:00:00Z'));
+
+  // Stale date outbox (deferral or outage crossed local midnight) is cancelled before dispatch.
+  const staleBriefing = evaluateOutboxBeforeDispatch({
+    outbox: {
+      type: 'DAILY_BRIEFING',
+      channel: 'TELEGRAM',
+      priority: 'LOW',
+      payload: { briefingDate: '2026-12-14' },
+    },
+    userTimezone: 'UTC',
+    prefs: { dailyBriefingEnabled: true, quietHoursStart: '00:00', quietHoursEnd: '00:00' },
+    bindingActive: true,
+    now: new Date('2026-12-15T08:00:00Z'),
+  });
+  assert.equal(staleBriefing.action, 'CANCEL');
+  assert.equal(staleBriefing.reason, 'DAILY_BRIEFING_STALE_DATE');
 });

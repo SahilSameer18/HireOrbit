@@ -5,7 +5,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 **Goal:** Deliver reliable, quiet-hours-aware reminders, daily briefings, and safe interactive quick actions via Telegram + in-app notification history while reusing Phase 2's durable job runner—and preserving full local workspace operation when `TELEGRAM_ENABLED=false`.  
 **Estimated effort:** 5–7 focused blocks (completes the earliest useful personal remote-alert vertical slice: capture → Guardian → phone alert).  
-**Status:** In progress — Subphases 3.1 & 3.2 implemented and verified locally against Neon PostgreSQL with a fake Telegram transport on 2026-12-15; Telegram pairing/webhooks/commands (`3.3–3.4`), Phase 3 UI (`3.5`), and hosted cold-start/closed-browser verification (`3.6`) remain next.
+**Status:** In progress — Subphases 3.1–3.4 implemented and verified locally against Neon PostgreSQL on 2026-12-15; Phase 3 UI (`3.5`) and hosted failure drills/cold-start/closed-browser verification (`3.6`) remain next.
 
 **Execution boundary:** Exactly six subphases, 3.1–3.6. Define an injectable transport contract in 3.1, test 3.2 against a fake transport, and wire the real Telegram client in 3.3; this ordering does not imply live delivery before pairing exists. Reuse the existing `jobs/` runner, `scheduler/` trigger, `NotificationOutbox`, and `BotAction` schema foundations rather than building a second queue or workflow builder.
 
@@ -87,7 +87,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ---
 
-## Subphase 3.3 — Secure Telegram Client, Bot Pairing & Webhook Ingress
+## Subphase 3.3 — Secure Telegram Client, Bot Pairing & Webhook Ingress *(Completed — 2026-12-15)*
 
 **Scope:** Implement verified Telegram Bot API transport, cryptographic one-time pairing codes, disconnect revocation, and authenticated webhook handling.
 
@@ -112,13 +112,13 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Validate bounded message and callback update schemas separately: private chat, verified sender/chat identity, supported type and rate limits. Deduplicate update IDs durably with the domain operation or enqueued reply intent before HTTP 200; retryable persistence failures must not be falsely acknowledged. Unpaired/unsupported valid updates get a non-identifying response/ignore. Never resolve owner from a caller-supplied workspace ID.
 
 ### Deliverable & Exit Check
-- [ ] Integration tests verify cryptographic single-use pairing (`10m` expiry, replay rejection, cross-owner `chatId` conflict rejection, disconnect generation fencing).
-- [ ] Webhook rejects missing/invalid `X-Telegram-Bot-Api-Secret-Token` (`401/403`), ignores non-private group chats, and binds cleanly on `/start <code>`.
-- [ ] Formatter and logger tests prove generic privacy mode hides company/role details and zero meeting URLs, raw email content, or tokens appear in Telegram text or logs.
+- [x] Integration tests verify cryptographic single-use pairing (`10m` expiry, replay rejection, cross-owner `chatId` conflict rejection, disconnect generation fencing).
+- [x] Webhook rejects missing/invalid `X-Telegram-Bot-Api-Secret-Token` (`401/403`), ignores non-private group chats, and binds cleanly on `/start <code>`.
+- [x] Formatter and logger tests prove generic privacy mode hides company/role details and zero meeting URLs, raw email content, or tokens appear in Telegram text or logs.
 
 ---
 
-## Subphase 3.4 — Telegram Commands, Daily Briefing & Replay-Safe Quick Actions
+## Subphase 3.4 — Telegram Commands, Daily Briefing & Replay-Safe Quick Actions *(Completed — 2026-12-15)*
 
 **Scope:** Enable low-friction mobile workflow via verified Telegram commands and atomic inline buttons without bypassing domain invariants.
 
@@ -142,9 +142,9 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Schedule one logical briefing per opted-in owner/local date, with distinct channel/recipient delivery keys. Use IANA local dates: dispatch at most once through a repeated DST hour and shift a nonexistent configured time to the next valid instant. Quiet-hours deferral delivers only while the briefing is still useful that local day; do not dump previous days after an outage. Commands re-check privacy/preferences at execution. Telegram /capture remains Phase 5, as in the master roadmap.
 
 ### Deliverable & Exit Check
-- [ ] Callback tests prove `MARK_TASK_DONE`, `SNOZE_TASK`, `CONFIRM_CAPTURE`, and `IGNORE_CAPTURE` work atomically with `expectedGeneration`/`expectedVersion`, reject cross-user/expired/replayed tokens safely, and preserve actual `dueAt`/`dueDate` on snooze.
-- [ ] `/sync` enforces per-user cooldowns; `/followups` warns honestly when Gmail coverage is stale or disconnected; terminal actions stay blocked from bot shortcuts.
-- [ ] Daily briefing tests verify local-timezone dispatch once per local calendar day and skip cleanly when disabled or quiet hours block non-urgent alerts.
+- [x] Callback tests prove `MARK_TASK_DONE`, `SNOZE_TASK`, `CONFIRM_CAPTURE`, and `IGNORE_CAPTURE` work atomically with `expectedGeneration`/`expectedVersion`, reject cross-user/expired/replayed tokens safely, and preserve actual `dueAt`/`dueDate` on snooze.
+- [x] `/sync` enforces per-user cooldowns; `/followups` warns honestly when Gmail coverage is stale or disconnected; terminal actions stay blocked from bot shortcuts.
+- [x] Daily briefing tests verify local-timezone dispatch once per local calendar day and skip cleanly when disabled or quiet hours block non-urgent alerts.
 
 ---
 

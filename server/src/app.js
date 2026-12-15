@@ -37,6 +37,7 @@ import { createTaskController } from './modules/tasks/task.controller.js';
 import { createTaskRouter } from './modules/tasks/task.routes.js';
 import { createNotificationService } from './modules/notifications/notification.service.js';
 import { createNotificationDispatcher } from './modules/notifications/notification.dispatcher.js';
+import { scheduleDailyBriefings } from './modules/notifications/notification.intents.js';
 import { createNotificationController } from './modules/notifications/notification.controller.js';
 import { createNotificationRouter } from './modules/notifications/notification.routes.js';
 import { createConversationService } from './modules/conversations/conversation.service.js';
@@ -58,6 +59,18 @@ import {
 } from './modules/integrations/gmail/pubsub.auth.js';
 import { createGmailController } from './modules/integrations/gmail/gmail.controller.js';
 import { createGmailRouter } from './modules/integrations/gmail/gmail.routes.js';
+import { createTelegramClient } from './modules/integrations/telegram/telegram.client.js';
+import { createTelegramTransport } from './modules/integrations/telegram/telegram.formatter.js';
+import { requireTelegramWebhookSecret } from './modules/integrations/telegram/telegram.auth.js';
+import {
+  buildReviewQuickActionKeyboard,
+  buildTaskQuickActionKeyboard,
+  createTelegramCallbackHandler,
+} from './modules/integrations/telegram/telegram.callbacks.js';
+import { createTelegramCommandHandler } from './modules/integrations/telegram/telegram.commands.js';
+import { createTelegramService } from './modules/integrations/telegram/telegram.service.js';
+import { createTelegramController } from './modules/integrations/telegram/telegram.controller.js';
+import { createTelegramRouter } from './modules/integrations/telegram/telegram.routes.js';
 import { createJobService } from './jobs/job.service.js';
 import { createSchedulerService } from './jobs/scheduler.service.js';
 import { createSchedulerController } from './jobs/scheduler.controller.js';
@@ -81,6 +94,7 @@ export function createApp({
   logger,
   db = null,
   gmailClient = null,
+  telegramClient = null,
   telegramTransport = null,
   verifyPubsubToken = null,
   gmailMessageConsumer = undefined,
@@ -156,10 +170,58 @@ export function createApp({
     const coverageService = createCoverageService({ db, env });
     const taskService = createTaskService({ db, coverageService });
     const notificationService = createNotificationService({ db });
+    const prepareReplyMarkup = env.TELEGRAM_ENABLED
+      ? async ({ outbox, binding, task, reviewItem, prefs }) => {
+          if (prefs?.telegramPrivacyMode !== 'MINIMAL_DETAILS') {
+            return null;
+          }
+
+          if (task) {
+            return db.prisma.$transaction((tx) =>
+              buildTaskQuickActionKeyboard(tx, {
+                userId: outbox.userId,
+                bindingId: binding.id,
+                bindingGeneration: binding.connection.generation,
+                task,
+                prefs,
+                appOrigin: env.APP_ORIGIN,
+              }),
+            );
+          }
+
+          if (reviewItem) {
+            return db.prisma.$transaction((tx) =>
+              buildReviewQuickActionKeyboard(tx, {
+                userId: outbox.userId,
+                bindingId: binding.id,
+                bindingGeneration: binding.connection.generation,
+                reviewItem,
+                prefs,
+                appOrigin: env.APP_ORIGIN,
+              }),
+            );
+          }
+
+          return null;
+        }
+      : null;
+
+    const resolvedTelegramClient = env.TELEGRAM_ENABLED
+      ? telegramClient || createTelegramClient({ botToken: env.TELEGRAM_BOT_TOKEN, logger })
+      : null;
+    const resolvedTelegramTransport =
+      telegramTransport ||
+      (resolvedTelegramClient
+        ? createTelegramTransport({
+            telegramClient: resolvedTelegramClient,
+            appOrigin: env.APP_ORIGIN,
+            prepareReplyMarkup,
+          })
+        : null);
     const notificationDispatcher = createNotificationDispatcher({
       db,
       env,
-      telegramTransport,
+      telegramTransport: resolvedTelegramTransport,
       logger,
     });
     const recognitionService = createRecognitionService({ db });
@@ -224,6 +286,7 @@ export function createApp({
       jobService,
       notificationDispatcher,
       handlers: jobHandlers,
+      preNotificationHooks: [({ now, userIds }) => scheduleDailyBriefings(db, { userIds, now })],
       preTickHooks,
       getScopeUserIds: getSchedulerUserIds,
       heartbeatKey: schedulerHeartbeatKey,
@@ -343,6 +406,37 @@ export function createApp({
             gmailSyncService,
             appOrigin: env.APP_ORIGIN,
           }),
+        }),
+      );
+    }
+
+    if (env.TELEGRAM_ENABLED) {
+      const commandHandler = createTelegramCommandHandler({
+        env,
+        appOrigin: env.APP_ORIGIN,
+      });
+      const callbackHandler = createTelegramCallbackHandler({
+        taskService,
+        reviewService,
+        captureService,
+      });
+      const telegramService = createTelegramService({
+        db,
+        env,
+        telegramClient: resolvedTelegramClient,
+        commandHandler,
+        callbackHandler,
+        logger,
+      });
+
+      app.use(
+        '/api/v1',
+        createTelegramRouter({
+          ...guards,
+          authLimiter,
+          webhookSecretGuard: requireTelegramWebhookSecret({ env }),
+          webhookLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 200 : 120),
+          controller: createTelegramController({ telegramService }),
         }),
       );
     }

@@ -1,4 +1,5 @@
 import { Prisma } from '../../generated/prisma/client.ts';
+import { taskBucket } from '../tasks/task.policy.js';
 import {
   evaluateOutboxBeforeDispatch,
   resolveGuardianPreferences,
@@ -139,8 +140,48 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
             include: { connection: { select: { id: true, status: true, generation: true } } },
           })
         : null;
+      const openGmailGap = await tx.coverageGap.findFirst({
+        where: { userId: outbox.userId, sourceKey: 'GMAIL', state: 'OPEN' },
+        select: { id: true },
+      });
 
-      return { user, task, reviewItem, binding };
+      const extraPayload = {};
+
+      if (openGmailGap) {
+        extraPayload.coverageWarning = true;
+      }
+
+      if (outbox.type === 'DAILY_BRIEFING') {
+        const now = new Date();
+        const openTasks = await tx.actionTask.findMany({
+          where: { userId: outbox.userId, state: 'OPEN' },
+          take: 100,
+        });
+        let overdueCount = 0;
+        let dueTodayCount = 0;
+        let confirmDetailsCount = 0;
+
+        for (const row of openTasks) {
+          if (row.type === 'CONFIRM_DETAILS') {
+            confirmDetailsCount += 1;
+          } else {
+            const bucket = taskBucket(row, now);
+            if (bucket === 'overdue') {
+              overdueCount += 1;
+            } else if (bucket === 'due') {
+              dueTodayCount += 1;
+            }
+          }
+        }
+
+        const pendingReviewCount = await tx.reviewItem.count({
+          where: { userId: outbox.userId, state: 'PENDING' },
+        });
+
+        extraPayload.summaryText = `Overdue: ${overdueCount}, Due today: ${dueTodayCount}, Confirm details: ${confirmDetailsCount}, Pending review: ${pendingReviewCount}.`;
+      }
+
+      return { user, task, reviewItem, binding, extraPayload };
     });
   }
 
@@ -190,7 +231,11 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
       claimed += 1;
       attemptedIds.push(outbox.id);
 
-      const { user, task, reviewItem, binding } = await loadPreDispatchContext(outbox);
+      const { user, task, reviewItem, binding, extraPayload } = await loadPreDispatchContext(outbox);
+      const enrichedOutbox =
+        extraPayload && Object.keys(extraPayload).length > 0
+          ? { ...outbox, payload: { ...(outbox.payload || {}), ...extraPayload } }
+          : outbox;
 
       if (!user) {
         await commitFencedUpdate(
@@ -330,7 +375,7 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
           rawOutcome = { status: 'TRANSIENT_ERROR', errorCode: 'TELEGRAM_TRANSPORT_UNCONFIGURED' };
         } else {
           rawOutcome = await telegramTransport.sendNotification({
-            outbox,
+            outbox: enrichedOutbox,
             binding,
             user,
             task,

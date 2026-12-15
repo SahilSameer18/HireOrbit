@@ -4,13 +4,13 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 & Phase 2 core implemented (open live Google/deployed cron gates); Phase 3 Subphases 3.1 & 3.2 implemented and verified locally against Neon PostgreSQL (`107` backend tests with fake Telegram transport). Telegram pairing/webhooks/commands (`3.3–3.4`), Phase 3 UI (`3.5`), hosted closed-browser checks (`3.6`), and browser extension capture (`Phase 4`) remain next.
+**Status:** Phase 1 & Phase 2 core implemented (open live Google/deployed cron gates); Phase 3 Subphases 3.1–3.4 implemented and verified locally against Neon PostgreSQL (`112` backend tests). Phase 3 UI (`3.5`), hosted closed-browser checks (`3.6`), and browser extension capture (`Phase 4`) remain next.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
 - Phase 1 plan (6 subphases): [docs/phases/PHASE_1_PLAN.md](docs/phases/PHASE_1_PLAN.md)
 - Phase 2 plan and open verification gates: [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
-- Phase 3 plan (6 subphases; 3.1–3.2 implemented, 3.3–3.6 next): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
+- Phase 3 plan (6 subphases; 3.1–3.4 implemented, 3.5–3.6 next): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
 - Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
 - Target folder structure: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
 - Phase 0 spikes: [spikes/README.md](spikes/README.md)
@@ -32,7 +32,7 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 107 backend tests passed against configured PostgreSQL with zero skips; 11 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, 15 Gmail + Telegram spike tests, and Prisma schema/migration (`4` migrations) checks passed. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally.
+- Current verification: 112 backend tests passed against configured PostgreSQL with zero skips; 11 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, 15 Gmail + Telegram spike tests, and Prisma schema/migration (`5` migrations) checks passed. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
 - Telegram feasibility spike: see [commands and verification limits](spikes/README.md#telegram-commands-repository-root). Runs separately with application Telegram disabled; production delivery remains planned.
 
@@ -264,11 +264,19 @@ This is an explicit local tick, not independent hosted capture. Deployment requi
 
 Request deadlines can be confirmed with **Set deadline** on Today or application detail. `PATCH /api/v1/requests/:id/timing` requires `{ expectedVersion, timing }`; timing must include `confirmed: true`, an IANA `timezone`, and either `dueAt` or `dueDate`. This changes the existing task without resolving the request.
 
-## Notifications & Guardian Policies (Subphases 3.1–3.2)
+## Notifications, Guardian Policies & Telegram Bot (Subphases 3.1–3.4)
 
 - Reminder & Telegram preferences live on `PATCH /api/v1/me/preferences` (`quietHoursStart`/`End`, `allowUrgentDuringQuietHours`, `dailyBriefingEnabled`/`Time`, `telegramPrivacyMode`, and bounded follow-up/check-in/nudge cadences), preserving defaults cleanly for existing users.
-- Protected ticks (`POST /api/v1/internal/jobs/tick`) drain due notifications first inside a reserved slice (`MAX_NOTIFICATIONS_PER_TICK`, default `25`) ahead of Gmail maintenance/backfill and persist backlog/dispatch counters on `SchedulerHeartbeat`.
+- Protected ticks (`POST /api/v1/internal/jobs/tick`) reconcile opt-in local daily briefings, drain due notifications first inside a reserved slice (`MAX_NOTIFICATIONS_PER_TICK`, default `25`) ahead of Gmail maintenance/backfill, and persist backlog/dispatch counters on `SchedulerHeartbeat`.
+- Requires `TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET` to mount Telegram routes (`TELEGRAM_ENABLED=false` keeps `IN_APP` alerts and Phases 1–2 running cleanly).
 - Endpoints:
   - `GET /api/v1/notifications` — cursor-paginated owner-scoped notification feed (`channel`, `state`, `unreadOnly`).
   - `POST /api/v1/notifications/:id/read` — CSRF/owner-checked read acknowledgment.
   - `GET /api/v1/coverage` — includes `notificationBacklog` (`queuedCount`, `failedCount`, `deadLetterCount`, `oldestPendingAgeSec`) and `TELEGRAM` binding health (`DISABLED` when `TELEGRAM_ENABLED=false`, `DEGRADED` on permanent block/gap).
+  - `POST /api/v1/integrations/telegram/pair`, `POST /api/v1/integrations/telegram/disconnect`, `GET /api/v1/integrations/telegram/status` — 10-minute cryptographic `/start` pairing, generation-fenced disconnect, and redacted health checks.
+  - `POST /api/v1/webhooks/telegram` — `X-Telegram-Bot-Api-Secret-Token` authenticated private-chat webhook supporting pairing, `/today`, `/followups`, `/interviews`, `/review`, `/status`, `/sync`, `/help`, and replay-safe inline `BotAction` callbacks.
+- Configure or remove a deployed HTTPS Telegram webhook safely without printing token URLs:
+
+```powershell
+node --env-file=server/.env scripts/configure-telegram-webhook.mjs --url=https://your-host.example/api/v1/webhooks/telegram
+```

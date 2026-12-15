@@ -1,3 +1,4 @@
+import { localDateAt } from '../../utils/timezone.js';
 import { TERMINAL_STAGES } from '../lifecycle/lifecycle.reducer.js';
 
 export const DEFAULT_GUARDIAN_PREFERENCES = Object.freeze({
@@ -572,14 +573,83 @@ export function evaluateOutboxBeforeDispatch({
 
   const isUrgent = outbox.priority === 'URGENT';
 
+  if (outbox.type === 'DAILY_BRIEFING') {
+    if (!prefs.dailyBriefingEnabled) {
+      return { eligible: false, action: 'CANCEL', reason: 'DAILY_BRIEFING_DISABLED' };
+    }
+
+    const expectedDate = outbox.payload?.briefingDate;
+
+    if (expectedDate && localDateAt(current, timezone) !== expectedDate) {
+      return { eligible: false, action: 'CANCEL', reason: 'DAILY_BRIEFING_STALE_DATE' };
+    }
+  }
+
   if ((!isUrgent || !prefs.allowUrgentDuringQuietHours) && isInQuietHours(current, timezone, prefs)) {
+    const deferUntil = nextQuietHoursExit(current, timezone, prefs);
+
+    if (
+      outbox.type === 'DAILY_BRIEFING' &&
+      outbox.payload?.briefingDate &&
+      localDateAt(deferUntil, timezone) !== outbox.payload.briefingDate
+    ) {
+      return { eligible: false, action: 'CANCEL', reason: 'DAILY_BRIEFING_DAY_ELAPSED' };
+    }
+
     return {
       eligible: false,
       action: 'DEFER',
       reason: 'QUIET_HOURS',
-      deferUntil: nextQuietHoursExit(current, timezone, prefs),
+      deferUntil,
     };
   }
 
   return { eligible: true, action: 'DISPATCH' };
+}
+
+/**
+ * Compute today's local daily briefing schedule for an opted-in owner, accounting for quiet hours and DST.
+ */
+export function computeDailyBriefingSchedule({
+  userTimezone = 'Asia/Kolkata',
+  prefs: prefsInput = {},
+  now = new Date(),
+}) {
+  const current = new Date(now);
+  const prefs = resolveGuardianPreferences(prefsInput);
+
+  if (!prefs.dailyBriefingEnabled) {
+    return { eligible: false, reason: 'DAILY_BRIEFING_DISABLED' };
+  }
+
+  const clockMin = parseClockMinutes(prefs.dailyBriefingTime);
+  const targetMin = clockMin === null ? 8 * 60 : clockMin;
+  const local = wallClockInTimeZone(current, userTimezone);
+  const dateKey = localDateAt(current, userTimezone);
+
+  let scheduledAt = resolveLocalWallTimeToUtc({
+    year: local.year,
+    month: local.month,
+    day: local.day,
+    hour: Math.floor(targetMin / 60),
+    minute: targetMin % 60,
+    timeZone: userTimezone,
+  });
+
+  if (isInQuietHours(scheduledAt, userTimezone, prefs)) {
+    scheduledAt = nextQuietHoursExit(scheduledAt, userTimezone, prefs);
+  }
+
+  const nextMidnight = addCalendarDaysInTimeZone(current, 1, userTimezone, 0, 0);
+
+  if (localDateAt(scheduledAt, userTimezone) !== dateKey || scheduledAt >= nextMidnight) {
+    return { eligible: false, reason: 'BRIEFING_DAY_ELAPSED', dateKey };
+  }
+
+  return {
+    eligible: true,
+    dateKey,
+    scheduledAt,
+    expiresAt: nextMidnight,
+  };
 }

@@ -6,6 +6,7 @@ import { Button, EmptyState, ErrorNotice, PageHeader, ResourceState } from '../.
 import { Icon } from '../../components/Icon';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { dateLabel, label, requestDeadlineLabel, taskTimeLabel } from '../shared/format';
+import { describeTodayHealthNotice } from '../notifications/notificationFormat';
 import { TaskActions } from '../tasks/TaskActions';
 import { RequestTimingDialog } from '../requests/RequestTimingDialog';
 
@@ -34,6 +35,7 @@ export function TodayPage() {
   const gmailHealthy = coverage.data?.sources?.some(
     (source) => source.source === 'GMAIL' && source.health === 'HEALTHY',
   );
+  const healthNotice = describeTodayHealthNotice(coverage.data);
   const groups = data?.groups || {};
   const tasks = BUCKETS.flatMap(([key, title]) =>
     (groups[key] || []).map((task) => ({ task, bucket: key, title })),
@@ -70,6 +72,17 @@ export function TodayPage() {
         </Link>
       </PageHeader>
       <ResourceState resource={resource}>
+        {healthNotice && (
+          <div className={`notice mb-6 ${healthNotice.tone === 'warning' ? 'notice-warning' : ''}`}>
+            <div>
+              <strong>{healthNotice.title}</strong>
+              <p>{healthNotice.detail}</p>
+            </div>
+            <Link className="button button-secondary" to="/settings/coverage">
+              Coverage
+            </Link>
+          </div>
+        )}
         {data && (
           <div className="today-grid">
             <section className="panel agenda-panel" aria-label="Your next actions">

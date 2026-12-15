@@ -1,6 +1,8 @@
 import {
   computeDailyBriefingSchedule,
   computeTaskNotificationPlan,
+  isInQuietHours,
+  nextQuietHoursExit,
   resolveGuardianPreferences,
 } from './guardian.policy.js';
 import { withOwnerTransaction } from '../../shared/transaction.js';
@@ -353,4 +355,133 @@ export async function scheduleDailyBriefings(db, { userIds = null, now = new Dat
   }
 
   return { dailyBriefingsQueued };
+}
+
+/**
+ * Reconcile pending outbox work when owner preferences (quiet hours, timezone, briefing time/opt-in) change.
+ * Preserves accepted briefings, manual reminders, and existing task snoozes.
+ */
+export async function reconcilePreferencesOutbox(tx, { user, now = new Date() }) {
+  const nextPrefs = resolveGuardianPreferences(user.settings);
+
+  if (!nextPrefs.dailyBriefingEnabled) {
+    await tx.notificationOutbox.updateMany({
+      where: {
+        userId: user.id,
+        type: 'DAILY_BRIEFING',
+        OR: [
+          { state: { in: ['QUEUED', 'FAILED'] } },
+          { state: 'SENDING', leaseUntil: { lte: now } },
+        ],
+      },
+      data: {
+        state: 'CANCELLED',
+        leaseUntil: null,
+        lastErrorCode: 'DAILY_BRIEFING_DISABLED',
+      },
+    });
+  } else {
+    const schedule = computeDailyBriefingSchedule({
+      userTimezone: user.timezone,
+      prefs: nextPrefs,
+      now,
+    });
+
+    const pendingBriefings = await tx.notificationOutbox.findMany({
+      where: {
+        userId: user.id,
+        type: 'DAILY_BRIEFING',
+        state: { in: ['QUEUED', 'FAILED'] },
+      },
+      select: { id: true, payload: true },
+    });
+
+    if (!schedule.eligible) {
+      if (pendingBriefings.length > 0) {
+        await tx.notificationOutbox.updateMany({
+          where: { id: { in: pendingBriefings.map((row) => row.id) } },
+          data: {
+            state: 'CANCELLED',
+            leaseUntil: null,
+            lastErrorCode: 'DAILY_BRIEFING_DAY_ELAPSED',
+          },
+        });
+      }
+    } else {
+      for (const row of pendingBriefings) {
+        const briefingDate = row.payload?.briefingDate;
+
+        if (briefingDate && briefingDate !== schedule.dateKey) {
+          await tx.notificationOutbox.update({
+            where: { id: row.id },
+            data: {
+              state: 'CANCELLED',
+              leaseUntil: null,
+              lastErrorCode: 'DAILY_BRIEFING_STALE_DATE',
+            },
+          });
+        } else {
+          await tx.notificationOutbox.update({
+            where: { id: row.id },
+            data: {
+              state: 'QUEUED',
+              scheduledAt: schedule.scheduledAt,
+              nextAttemptAt: null,
+              lastErrorCode: null,
+              payload: {
+                ...(row.payload && typeof row.payload === 'object' ? row.payload : {}),
+                briefingDate: schedule.dateKey,
+                privacyMode: nextPrefs.telegramPrivacyMode,
+              },
+            },
+          });
+        }
+      }
+
+      // Enqueue today's briefing if absent; existing ACCEPTED rows keep their dedupKey and will not replay.
+      await enqueueDailyBriefingNotifications(tx, { user, now });
+    }
+  }
+
+  // Re-evaluate queued non-briefing rows against updated quiet hours / timezone / urgent overrides.
+  const queuedAlerts = await tx.notificationOutbox.findMany({
+    where: {
+      userId: user.id,
+      state: 'QUEUED',
+      type: { not: 'DAILY_BRIEFING' },
+    },
+    include: {
+      task: { select: { timezone: true, dueAt: true } },
+    },
+    take: 250,
+  });
+
+  for (const row of queuedAlerts) {
+    const tz = row.task?.timezone || user.timezone || 'Asia/Kolkata';
+    const isUrgent = row.priority === 'URGENT';
+    const baseAt = row.scheduledAt > now ? row.scheduledAt : now;
+    const blockedByQuietHours =
+      (!isUrgent || !nextPrefs.allowUrgentDuringQuietHours) &&
+      isInQuietHours(baseAt, tz, nextPrefs);
+
+    if (row.lastErrorCode === 'QUIET_HOURS' && !blockedByQuietHours) {
+      await tx.notificationOutbox.update({
+        where: { id: row.id },
+        data: { nextAttemptAt: null, lastErrorCode: null },
+      });
+    } else if (blockedByQuietHours) {
+      const deferUntil = nextQuietHoursExit(baseAt, tz, nextPrefs);
+      const crossesDeadline =
+        row.task?.dueAt &&
+        deferUntil.getTime() >= new Date(row.task.dueAt).getTime() &&
+        (row.type.includes('_WARNING_') || row.type.endsWith('_INITIAL'));
+
+      if (!crossesDeadline) {
+        await tx.notificationOutbox.update({
+          where: { id: row.id },
+          data: { nextAttemptAt: deferUntil, lastErrorCode: 'QUIET_HOURS' },
+        });
+      }
+    }
+  }
 }

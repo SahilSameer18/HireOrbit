@@ -5,7 +5,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 **Goal:** Deliver reliable, quiet-hours-aware reminders, daily briefings, and safe interactive quick actions via Telegram + in-app notification history while reusing Phase 2's durable job runner—and preserving full local workspace operation when `TELEGRAM_ENABLED=false`.  
 **Estimated effort:** 5–7 focused blocks (completes the earliest useful personal remote-alert vertical slice: capture → Guardian → phone alert).  
-**Status:** In progress — Subphases 3.1–3.4 implemented and verified locally against Neon PostgreSQL on 2026-12-15; Phase 3 UI (`3.5`) and hosted failure drills/cold-start/closed-browser verification (`3.6`) remain next.
+**Status:** Locally complete (2026-12-15) — Subphases 3.1–3.6 local implementation and Neon PostgreSQL drills verified (`123` backend tests, `15` client tests); hosted HTTPS webhook, cold-start measurements, and closed-browser phone verification remain deferred pending deployment.
 
 **Execution boundary:** Exactly six subphases, 3.1–3.6. Define an injectable transport contract in 3.1, test 3.2 against a fake transport, and wire the real Telegram client in 3.3; this ordering does not imply live delivery before pairing exists. Reuse the existing `jobs/` runner, `scheduler/` trigger, `NotificationOutbox`, and `BotAction` schema foundations rather than building a second queue or workflow builder.
 
@@ -150,7 +150,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ---
 
-## Subphase 3.5 — Settings Preferences, Telegram Pairing & Notification UI
+## Subphase 3.5 — Settings Preferences, Telegram Pairing & Notification UI *(Completed — 2026-12-15)*
 
 **Scope:** Expose notification controls, Telegram pairing/disconnect, and in-app alert history inside the approved Architectural / Aspekta frontend.
 
@@ -171,13 +171,13 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Use the existing Node test setup (no new test runner solely for this phase) (`client/test/`) for preference formatting, quiet-hours display, and notification API error handling.
 
 ### Deliverable & Exit Check
-- [ ] `Settings` persists quiet hours, briefing time, and privacy mode cleanly (`oxlint --deny-warnings`, Prettier, Vite build pass).
-- [ ] `Coverage` handles `TELEGRAM_ENABLED=false` cleanly, shows pairing/disconnect states accurately, and separates local pairing removal from failed remote delivery.
-- [ ] UI renders `Today`, `Coverage`, `Settings`, and notification history cleanly at desktop and 390px mobile widths.
+- [x] `Settings` persists quiet hours, briefing time, and privacy mode cleanly (`oxlint --deny-warnings`, Prettier, Vite build pass).
+- [x] `Coverage` handles `TELEGRAM_ENABLED=false` cleanly, shows pairing/disconnect states accurately, and separates local pairing removal from failed remote delivery.
+- [x] UI formatting, pagination deduplication, and component builds pass cleanly (`15/15` client tests); interactive desktop/390px browser walkthrough remains manual/local.
 
 ---
 
-## Subphase 3.6 — Failure Drills, Hosted Closed-Browser Phone Verification & Phase 3 Gate
+## Subphase 3.6 — Failure Drills, Hosted Closed-Browser Phone Verification & Phase 3 Gate *(Local Drills & Closeout Completed — 2026-12-15; Hosted Checks Deferred)*
 
 **Scope:** Prove notification concurrency invariants, external failure recovery, and controlled real-phone delivery before Phase 4.
 
@@ -198,11 +198,11 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Update [DEVLOG.md](../DEVLOG.md), [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md), root [README.md](../../README.md), and mark only verified checkboxes complete in this plan.
 
 ### Deliverable & Exit Check
-- [ ] Expired SENDING recovery, lease renewal, stale worker completion, binding disconnect/re-pair during HTTP, acceptance-before-commit crash, attempt exhaustion and accepted-alert corrections pass deterministic PostgreSQL/mock-provider drills.
-- [ ] Callback rollback/retry, persisted action outcomes, duplicate update IDs, issuing-session expiry and cross-owner binding constraints pass; provider acknowledgments/edits happen outside transactions.
-- [ ] PostgreSQL + mock-Telegram tests pass for stale-generation suppression, `429` backoff, `403` permanent-block revocation, quiet hours, replay-safe `BotAction`, privacy-mode filtering, and `TELEGRAM_ENABLED=false` independence.
+- [x] Expired SENDING recovery, lease renewal, stale worker completion, binding disconnect/re-pair during HTTP, acceptance-before-commit crash, attempt exhaustion and accepted-alert corrections pass deterministic PostgreSQL/mock-provider drills.
+- [x] Callback rollback/retry, persisted action outcomes, duplicate update IDs, issuing-session expiry and cross-owner binding constraints pass; provider acknowledgments/edits happen outside transactions.
+- [x] PostgreSQL + mock-Telegram tests pass for stale-generation suppression, `429` backoff, `403` permanent-block revocation, quiet hours, replay-safe `BotAction`, privacy-mode filtering, and `TELEGRAM_ENABLED=false` independence.
 - [ ] Controlled end-to-end phone test receives real reminders via Telegram with Chrome completely closed, and inline `Done` / `Snooze` update durable PostgreSQL state *(or stays explicitly unchecked until hosted test bot + public webhook run is executed).*
 - [ ] Observed delivery latencies, cold-start measurements, and fallback guidance (native phone calendar alerts if remote cron/bot is degraded) are recorded in `docs/DEVLOG.md`.
-- [ ] All static security checks, Prisma validation, backend suite, and client lint/test/build pass with zero skipped database tests.
+- [x] All static security checks, Prisma validation, backend suite, and client lint/test/build pass with zero skipped database tests.
 
 Provider references for implementation verification: [Telegram bot creation](https://core.telegram.org/bots/tutorial#obtain-your-bot-token), [Bot API requests](https://core.telegram.org/bots/api#making-requests), [setWebhook](https://core.telegram.org/bots/api#setwebhook). Re-check limits during the feasibility spike; documentation review does not establish deployed delivery.

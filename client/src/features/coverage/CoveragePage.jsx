@@ -3,6 +3,7 @@ import { useWorkspace } from '../../hooks/useWorkspace';
 import { useAuth } from '../../hooks/useAuth';
 import { dateLabel, label } from '../shared/format';
 import { GmailIntegrationPanel } from './GmailIntegrationPanel';
+import { TelegramIntegrationPanel } from './TelegramIntegrationPanel';
 
 /** Render capability and health independently; configuration alone never implies working capture. */
 export function CoveragePage() {
@@ -15,6 +16,7 @@ export function CoveragePage() {
   return (
     <div className="coverage-content stack">
       <GmailIntegrationPanel />
+      <TelegramIntegrationPanel />
       <section className="panel">
         <div className="panel-header">
           <h2>Source coverage</h2>
@@ -32,7 +34,9 @@ export function CoveragePage() {
         )}
         <ResourceState resource={coverage}>
           {coverage.data?.sources
-            .filter((source) => ['MANUAL', 'QUICK_CAPTURE', 'GMAIL'].includes(source.source))
+            .filter((source) =>
+              ['MANUAL', 'QUICK_CAPTURE', 'GMAIL', 'TELEGRAM'].includes(source.source),
+            )
             .map((source) => (
               <article key={source.source} className="source-row coverage-source">
                 <div>
@@ -68,7 +72,10 @@ export function CoveragePage() {
                 Other sources <span className="muted">Availability and limitations</span>
               </summary>
               {coverage.data.sources
-                .filter((source) => !['MANUAL', 'QUICK_CAPTURE', 'GMAIL'].includes(source.source))
+                .filter(
+                  (source) =>
+                    !['MANUAL', 'QUICK_CAPTURE', 'GMAIL', 'TELEGRAM'].includes(source.source),
+                )
                 .map((source) => (
                   <article key={source.source} className="source-row coverage-source">
                     <div>

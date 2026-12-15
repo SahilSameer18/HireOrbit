@@ -5,6 +5,7 @@ import { Modal } from '../../components/Modal';
 import { Button, ErrorNotice, Field, PageHeader } from '../../components/ui';
 import { useAuth } from '../../hooks/useAuth';
 import { useWorkspace } from '../../hooks/useWorkspace';
+import { buildPreferencesPayload, resolvePreferenceDefaults } from './preferences';
 
 /** Keep secondary coverage navigation separate from the main working navigation. */
 export function SettingsLayout() {
@@ -31,6 +32,7 @@ export function SettingsPage() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const defaults = resolvePreferenceDefaults(user);
 
   async function save(event) {
     event.preventDefault();
@@ -41,15 +43,7 @@ export function SettingsPage() {
     try {
       const result = await request('/me/preferences', {
         method: 'PATCH',
-        body: {
-          timezone: data.get('timezone'),
-          settings: {
-            quietHoursStart: data.get('quietHoursStart'),
-            quietHoursEnd: data.get('quietHoursEnd'),
-            dailyBriefingEnabled: data.get('dailyBriefingEnabled') === 'on',
-            telegramPrivacyMode: data.get('telegramPrivacyMode'),
-          },
-        },
+        body: buildPreferencesPayload(data),
       });
       setUser(result.user);
       changed('Preferences saved.');
@@ -115,43 +109,123 @@ export function SettingsPage() {
           </div>
         </section>
         <section className="settings-section">
-          <h2>Quiet hours & preferences</h2>
+          <h2>Quiet hours &amp; briefings</h2>
           <div className="form-grid">
             <Field
               label="Quiet hours start"
               name="quietHoursStart"
               type="time"
-              defaultValue={user.settings?.quietHoursStart || '22:00'}
+              defaultValue={defaults.quietHoursStart}
               required
             />
             <Field
               label="Quiet hours end"
               name="quietHoursEnd"
               type="time"
-              defaultValue={user.settings?.quietHoursEnd || '08:00'}
+              defaultValue={defaults.quietHoursEnd}
               required
+              hint="Set start and end equal to disable quiet hours."
             />
           </div>
           <label className="checkbox-row mt-4">
             <input
               type="checkbox"
-              name="dailyBriefingEnabled"
-              defaultChecked={user.settings?.dailyBriefingEnabled || false}
+              name="allowUrgentDuringQuietHours"
+              defaultChecked={defaults.allowUrgentDuringQuietHours}
             />
-            Daily briefing preference
+            Allow urgent deadline alerts during quiet hours
           </label>
-          <p className="muted mb-4">
-            Delivery is not connected yet. Preferences are saved for when notifications become
-            available.
-          </p>
+          <div className="form-grid mt-4">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                name="dailyBriefingEnabled"
+                defaultChecked={defaults.dailyBriefingEnabled}
+              />
+              Enable opt-in daily briefing
+            </label>
+            <Field
+              label="Daily briefing time"
+              name="dailyBriefingTime"
+              type="time"
+              defaultValue={defaults.dailyBriefingTime}
+              required
+              hint="Dispatched once per local calendar day."
+            />
+          </div>
           <Field
-            label="Telegram privacy preference"
+            label="Telegram privacy mode"
             name="telegramPrivacyMode"
-            defaultValue={user.settings?.telegramPrivacyMode || 'GENERIC'}
+            defaultValue={defaults.telegramPrivacyMode}
+            hint="Generic mode hides company, role, and deadlines from Telegram messages."
           >
-            <option value="GENERIC">Generic reminders</option>
+            <option value="GENERIC">Generic reminders (recommended)</option>
             <option value="MINIMAL_DETAILS">Minimal application details</option>
           </Field>
+        </section>
+        <section className="settings-section">
+          <h2>Reminder cadences</h2>
+          <p className="muted mb-4">
+            Applies to future automatic follow-ups and deadline nudges. Existing manual reminders
+            and snoozes stay unchanged.
+          </p>
+          <div className="form-grid">
+            <Field
+              label="Initial cold follow-up (days)"
+              name="followUpInitialDays"
+              type="number"
+              min={1}
+              max={30}
+              defaultValue={defaults.followUpInitialDays}
+              required
+            />
+            <Field
+              label="Repeat follow-up (days)"
+              name="followUpRepeatDays"
+              type="number"
+              min={1}
+              max={30}
+              defaultValue={defaults.followUpRepeatDays}
+              required
+            />
+            <Field
+              label="Max unanswered follow-ups"
+              name="maxUnansweredFollowUps"
+              type="number"
+              min={0}
+              max={2}
+              defaultValue={defaults.maxUnansweredFollowUps}
+              required
+              hint="Capped at 2 confirmed sends."
+            />
+            <Field
+              label="Portal check-in (days)"
+              name="portalCheckinDays"
+              type="number"
+              min={1}
+              max={30}
+              defaultValue={defaults.portalCheckinDays}
+              required
+            />
+            <Field
+              label="Post-interview follow-up (business days)"
+              name="postInterviewBusinessDays"
+              type="number"
+              min={1}
+              max={14}
+              defaultValue={defaults.postInterviewBusinessDays}
+              required
+            />
+            <Field
+              label="Reply nudge (hours)"
+              name="replyNudgeHours"
+              type="number"
+              min={1}
+              max={168}
+              defaultValue={defaults.replyNudgeHours}
+              required
+            />
+          </div>
         </section>
         <div>
           <Button type="submit" variant="primary" busy={busy}>

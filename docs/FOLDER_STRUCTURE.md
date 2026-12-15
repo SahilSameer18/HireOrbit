@@ -340,6 +340,32 @@ HireOrbit/
 - `scripts/configure-telegram-webhook.mjs`: safe Bot API webhook registration/removal CLI.
 - `server/test/`: added `phase3-telegram.integration.test.js` and
   `phase3-telegram-workflows.integration.test.js`.
+
+## Subphase 3.5 Implemented Boundaries
+
+- `server/src/modules/notifications/notification.intents.js` & `auth/auth.service.js`:
+  added `reconcilePreferencesOutbox` inside `updatePreferences` under owner advisory
+  and row locks.
+- `client/src/features/settings/`: added `preferences.js` and extended
+  `SettingsPage.jsx` with urgent quiet-hour overrides, daily briefing time, and
+  bounded Guardian cadence fields.
+- `client/src/features/coverage/`: added `TelegramIntegrationPanel.jsx` and
+  `telegramStatus.js` for explicit-click pairing, bounded polling, local
+  disconnect, `REVOKED` guidance, and `404` disabled handling.
+- `client/src/features/notifications/` & `components/layout/AppLayout.jsx` &
+  `features/today/TodayPage.jsx`: added `NotificationHistoryDrawer.jsx`,
+  `notificationFormat.js`, topbar `Alerts` trigger, and restrained Today health
+  visibility.
+- `client/test/phase3-notifications.test.js` & `server/test/phase3-preferences.integration.test.js`.
+
+## Subphase 3.6 Implemented Boundaries
+
+- `server/src/modules/tasks/task-management.service.js` &
+  `conversations/conversation-request.service.js`: explicit `INTERVIEW`
+  completion post-interview follow-up creation with `promisedDate` precedence.
+- `server/test/phase3-drills.integration.test.js` & `server/test/phase3-audit.integration.test.js`:
+  concurrency, lease-fencing, uncertain delivery, callback atomicity, and
+  priority/recovery drills.
 - `server/test/phase3-audit.integration.test.js`: action rollback, capability arguments,
   duplicate sends, durable reply fallback, complete summaries, Guardian enqueueing,
   follow-up cadence, correction alerts and re-pair fencing regression coverage.

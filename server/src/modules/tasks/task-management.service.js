@@ -1,8 +1,20 @@
 import { cursorCondition, pageResult } from '../../shared/pagination.js';
 import { withOwnerTransaction } from '../../shared/transaction.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../utils/errors.js';
+import { TERMINAL_STAGES } from '../lifecycle/lifecycle.reducer.js';
+import {
+  addBusinessDaysInTimeZone,
+  addCalendarDaysInTimeZone,
+  resolveGuardianPreferences,
+} from '../notifications/guardian.policy.js';
 import { snoozesPastDue, taskBucket } from './task.policy.js';
-import { assertNotSending, publicTask, queueTaskReminder, snapshotTask } from './task.service.js';
+import {
+  assertNotSending,
+  createTask,
+  publicTask,
+  queueTaskReminder,
+  snapshotTask,
+} from './task.service.js';
 import {
   cancelPendingTaskNotifications,
   enqueueTaskCorrection,
@@ -149,6 +161,66 @@ export function createTaskService({ db, coverageService }) {
       await queueTaskReminder(tx, updated);
     } else {
       await enqueueTaskCorrection(tx, updated);
+    }
+
+    // Explicit interview completion schedules post-interview follow-up (promised date takes precedence).
+    if (action === 'done' && task.type === 'INTERVIEW' && task.applicationId) {
+      const [application, contact, user, latestPromise, existingFollowUp] = await Promise.all([
+        tx.application.findFirst({
+          where: { id: task.applicationId, userId },
+          select: { id: true, stage: true, archivedAt: true },
+        }),
+        task.contactId
+          ? tx.contact.findFirst({
+              where: { id: task.contactId, userId },
+              select: { noFollowUp: true },
+            })
+          : null,
+        tx.user.findUnique({ where: { id: userId }, select: { timezone: true, settings: true } }),
+        tx.conversationRequest.findFirst({
+          where: { userId, applicationId: task.applicationId, promisedDate: { not: null } },
+          orderBy: { promisedDate: 'desc' },
+          select: { promisedDate: true },
+        }),
+        tx.actionTask.findFirst({
+          where: {
+            userId,
+            applicationId: task.applicationId,
+            state: 'OPEN',
+            type: 'POST_INTERVIEW_FOLLOWUP',
+          },
+          select: { id: true },
+        }),
+      ]);
+
+      if (
+        application &&
+        !application.archivedAt &&
+        !TERMINAL_STAGES.has(application.stage) &&
+        !contact?.noFollowUp &&
+        !existingFollowUp
+      ) {
+        const tz = task.timezone || user?.timezone || 'Asia/Kolkata';
+        const prefs = resolveGuardianPreferences(user?.settings);
+        const remindAt = latestPromise?.promisedDate
+          ? addCalendarDaysInTimeZone(latestPromise.promisedDate, 1, tz, 9, 0)
+          : addBusinessDaysInTimeZone(now, prefs.postInterviewBusinessDays, tz, 9, 0);
+
+        await createTask(tx, {
+          userId,
+          applicationId: task.applicationId,
+          originEventId: task.originEventId,
+          occurredAt: now,
+          intent: {
+            type: 'POST_INTERVIEW_FOLLOWUP',
+            title: 'Follow up after interview',
+            logicalKey: `${task.applicationId}:POST_INTERVIEW_FOLLOWUP:${task.id}`,
+            remindAt: remindAt.toISOString(),
+            timezone: tz,
+            policyKey: 'GUARDIAN_POST_INTERVIEW_V1',
+          },
+        });
+      }
     }
 
     await tx.auditLog.create({

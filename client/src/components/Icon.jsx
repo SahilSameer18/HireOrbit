@@ -11,6 +11,7 @@ const paths = {
   back: 'M19 12H5m6-6-6 6 6 6',
   chevron: 'm7 10 5 5 5-5',
   'chevron-up': 'm7 14 5-5 5 5',
+  bell: 'M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9M13.73 21a2 2 0 0 1-3.46 0',
 };
 
 /** Share a consistent line-icon vocabulary without another dependency. */

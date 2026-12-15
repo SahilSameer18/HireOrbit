@@ -365,7 +365,7 @@ export async function applyConversationEffects(
         userId,
         applicationId,
         state: 'OPEN',
-        type: { in: ['COLD_FOLLOWUP', 'PORTAL_CHECKIN'] },
+        type: { in: ['COLD_FOLLOWUP', 'PORTAL_CHECKIN', 'POST_INTERVIEW_FOLLOWUP'] },
         OR: [{ remindAt: null }, { remindAt: { lt: deferUntil } }],
       },
     });

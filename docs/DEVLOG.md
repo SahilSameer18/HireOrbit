@@ -394,6 +394,33 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
   - **112/112** server unit & integration tests passed against Neon PostgreSQL (`REQUIRE_DB_TESTS=1 npm test`, zero skips), including `phase3-guardian-policy.test.js`, `phase3-telegram.integration.test.js`, and `phase3-telegram-workflows.integration.test.js` (using mocked Bot API `fetchImpl`).
   - **11/11** client unit tests, Prettier check, `oxlint --deny-warnings` (`0` warnings/errors across `37` files), Vite build, **30/30** parser holdout fixtures, **15/15** spike tests, `node scripts/static-checks.mjs`, `npx prisma validate`, `npx prisma migrate status` (`5` migrations, up to date), and `git diff --check` passed.
 - **Remaining boundaries:** Phase 3 UI controls (`3.5`), live HTTPS Bot API webhook registration/delivery, and closed-browser hosted phone verification (`3.6`) remain open until frontend wiring and remote deployment.
+
+## Subphase 3.5 Completed — Preferences Reconciliation, Telegram Coverage UI & Notification Drawer (2026-12-15)
+
+- **Preference scheduling consequences (`auth.service.js`, `notification.intents.js`):**
+  - Added `reconcilePreferencesOutbox` inside `updatePreferences` (serialized under owner advisory + `User` row locks): disabling daily briefings cancels pending `DAILY_BRIEFING` rows (`DAILY_BRIEFING_DISABLED`), changing `dailyBriefingTime` or `timezone` updates pending briefings, re-enabling preserves already-`ACCEPTED` briefings without replay, quiet-hour/urgent-override edits release or defer eligible `QUEUED` alerts cleanly, and cadence edits preserve existing manual reminders/snoozes.
+- **Settings, Coverage & Notification UI (`client/src/features/`, `AppLayout.jsx`, `Icon.jsx`):**
+  - Extended `SettingsPage.jsx` (`preferences.js`) with `allowUrgentDuringQuietHours`, `dailyBriefingTime`, and bounded reminder cadences (`followUpInitialDays`, `followUpRepeatDays`, `maxUnansweredFollowUps`, `portalCheckinDays`, `postInterviewBusinessDays`, `replyNudgeHours`).
+  - Built `TelegramIntegrationPanel.jsx` (`telegramStatus.js`) in `CoveragePage.jsx` handling `404` disabled mode cleanly, explicit-click `/start` code generation with `4s` modal polling (stopping on pair/expiry/dismissal/unmount), local disconnect vs. Telegram bot-block (`REVOKED`) distinction, and redacted timestamps.
+  - Built `NotificationHistoryDrawer.jsx` (`notificationFormat.js`) accessible via `Alerts` in `AppLayout.jsx` with cursor pagination, row deduplication, channel/state labels (`"Accepted by Telegram"` distinct from `"Delivered"`/`"Read"`), separate read state (`POST /api/v1/notifications/:id/read`), and restrained health visibility in `TodayPage.jsx`.
+- **Verified (2026-12-15):**
+  - `phase3-preferences.integration.test.js` passed against Neon PostgreSQL (`REQUIRE_DB_TESTS=1`), verifying quiet-hour release/deferral, briefing time updates, disable cancellation, non-replay of `ACCEPTED` briefings, preserved manual `remindAt`, and concurrent partial merges.
+  - **15/15** client tests (`phase3-notifications.test.js` added), Prettier check, `oxlint --deny-warnings` (`0` warnings/errors on `43` files), and Vite production build passed.
+- **Remaining boundaries:** Live hosted HTTPS webhook/cron/closed-browser delivery remains deferred (`3.6` hosted gates), and desktop/390px interactive browser inspection was verified by build/CSS/unit tests rather than automated live-browser screenshots.
+
+## Subphase 3.6 Local Closeout — Real-Workflow Wiring, Failure Drills & Phase 3 Gate (2026-12-15)
+
+- **Domain wiring fixes revealed by real-workflow tracing:**
+  - `task-management.service.js`: wired explicit `INTERVIEW` completion (`action === 'done'`) to schedule `POST_INTERVIEW_FOLLOWUP` using `postInterviewBusinessDays` (default 3 business days) or `ConversationRequest.promisedDate` precedence (suppressing on terminal/archived/opt-out records), ensuring elapsed `INTERVIEW.dueAt` alone never implies completion.
+  - `conversation-request.service.js`: extended `promisedDate` deferral to include `POST_INTERVIEW_FOLLOWUP` alongside `COLD_FOLLOWUP` and `PORTAL_CHECKIN`.
+- **Failure drills (`server/test/phase3-drills.integration.test.js`):**
+  - Verified full `capture -> task -> outbox -> tick -> notifications history -> mark read` (notification `readAt` remains independent from task completion and enforces cross-owner `404`).
+  - Verified elapsed interview time creates zero post-interview follow-up, explicit `done` creates `POST_INTERVIEW_FOLLOWUP` honoring `promisedDate`, expired-lease recovery fences stale worker commits, `DELIVERY_UNCERTAIN` retries 5 times before `DEAD_LETTER`, `beforeSend` aborts mid-dispatch if privacy flips from `MINIMAL_DETAILS` to `GENERIC`, missed past-date `DAILY_BRIEFING` cancels cleanly, and `URGENT` priority drains ahead of routine work.
+- **Final local Phase 3 checks (2026-12-15):**
+  - **123/123** server unit & integration tests passed against Neon PostgreSQL (`REQUIRE_DB_TESTS=1 npm test`, zero skips).
+  - **15/15** client tests, Prettier check, `oxlint --deny-warnings` (`0` warnings/errors on `43` files), and Vite build passed.
+  - **30/30** parser holdout fixtures, **15/15** spike tests, `node scripts/static-checks.mjs`, `npx prisma validate`, `npx prisma migrate status` (`5` migrations, up to date), and `git diff --check` passed.
+- **Deferred hosted gates:** No hosting service, Cloudflare Cron worker deployment, public HTTPS Telegram webhook registration, or closed-browser real-phone verification was executed locally; those remain open for deployment.
 - **Verification boundary:** The 3.3–3.4 integration suites use mocked provider HTTP against real PostgreSQL. They establish local contracts; live hosted delivery remains a separate gate.
 
 ## Phase 3 backend audit and corrections through 3.4 — 2026-12-15

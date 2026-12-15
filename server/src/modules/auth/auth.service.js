@@ -1,6 +1,7 @@
 import argon2 from 'argon2';
 
 import { generateOpaqueToken, hashToken } from '../../shared/crypto.js';
+import { lockOwnerTransaction } from '../../shared/transaction.js';
 import {
   ConflictError,
   DomainError,
@@ -13,6 +14,7 @@ import {
   DEFAULT_GUARDIAN_PREFERENCES,
   resolveGuardianPreferences,
 } from '../notifications/guardian.policy.js';
+import { reconcilePreferencesOutbox } from '../notifications/notification.intents.js';
 import { normalizeEmail } from './auth.utils.js';
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -210,9 +212,9 @@ export function createAuthService({ db }) {
       throw new ValidationError('Invalid IANA timezone');
     }
 
-    // Hold the owner lock until the settings merge has been persisted.
+    // Hold the owner advisory + row locks until preferences and outbox reconciliation commit.
     return db.prisma.$transaction(async (tx) => {
-      // Serialize settings merges for this owner so concurrent partial edits survive.
+      await lockOwnerTransaction(tx, userId);
       await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
 
       const current = await tx.user.findUnique({
@@ -242,6 +244,8 @@ export function createAuthService({ db }) {
           createdAt: true,
         },
       });
+
+      await reconcilePreferencesOutbox(tx, { user: updated });
 
       return toPublicUser(updated);
     });

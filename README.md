@@ -4,13 +4,13 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 & Phase 2 core implemented (open live Google/deployed cron gates); Phase 3 Subphases 3.1–3.4 implemented and locally audited against Neon PostgreSQL (`121` backend tests). Phase 3 UI (`3.5`), final failure drills and deferred hosted closed-browser checks (`3.6`), and browser extension capture (`Phase 4`) remain next.
+**Status:** Phase 1 & Phase 2 core implemented (open live Google/deployed cron gates); Phase 3 (Subphases 3.1–3.6) implemented and verified locally against Neon PostgreSQL (`123` backend tests, `15` client tests). Hosted webhook/cron/closed-browser verification and browser extension capture (`Phase 4`) remain next.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
 - Phase 1 plan (6 subphases): [docs/phases/PHASE_1_PLAN.md](docs/phases/PHASE_1_PLAN.md)
 - Phase 2 plan and open verification gates: [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
-- Phase 3 plan (6 subphases; 3.1–3.4 implemented, 3.5–3.6 next): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
+- Phase 3 plan (6 subphases; local 3.1–3.6 verified, hosted checks deferred): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
 - Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
 - Target folder structure: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
 - Phase 0 spikes: [spikes/README.md](spikes/README.md)
@@ -32,7 +32,7 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 121 backend tests passed against configured PostgreSQL with zero skips; 11 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, 15 Gmail + Telegram spike tests, and Prisma schema/migration (`5` migrations) checks passed. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally. Hosting remains deferred by the owner.
+- Current verification: 123 backend tests passed against configured PostgreSQL with zero skips; 15 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, 15 Gmail + Telegram spike tests, and Prisma schema/migration (`5` migrations) checks passed. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally. Hosting remains deferred by the owner.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
 - Telegram feasibility spike: see [commands and verification limits](spikes/README.md#telegram-commands-repository-root). Runs separately with application Telegram disabled; production delivery remains planned.
 

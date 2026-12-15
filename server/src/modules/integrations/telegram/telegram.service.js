@@ -3,7 +3,7 @@ import {
   computeTelegramPairingExpiry,
   computeTelegramReceiptExpiry,
 } from '../../../shared/retention.js';
-import { withOwnerTransaction } from '../../../shared/transaction.js';
+import { lockOwnerTransaction, withOwnerTransaction } from '../../../shared/transaction.js';
 import { UnauthorizedError } from '../../../utils/errors.js';
 import { resolveGuardianPreferences } from '../../notifications/guardian.policy.js';
 import { deriveTelegramBotKey } from './telegram.client.js';
@@ -71,6 +71,16 @@ export function createTelegramService({
    */
   async function redeemPairingCode(tx, { code, chatId, telegramUserId, now }) {
     const codeHash = hashToken(code);
+    const owner = await tx.telegramPairingAttempt.findUnique({
+      where: { codeHash },
+      select: { userId: true },
+    });
+
+    if (owner) {
+      // Match initiation/disconnect lock order before locking the single-use attempt.
+      await lockOwnerTransaction(tx, owner.userId);
+    }
+
     const attemptRows = await tx.$queryRaw`
       SELECT "id", "userId", "sessionId", "expiresAt", "consumedAt", "supersededAt"
       FROM "TelegramPairingAttempt"
@@ -89,22 +99,20 @@ export function createTelegramService({
       };
     }
 
-    const session = await tx.session.findFirst({
-      where: {
-        id: attempt.sessionId,
-        userId: attempt.userId,
-        revokedAt: null,
-        expiresAt: { gt: now },
-      },
-      select: { id: true },
-    });
+    const [session] = await tx.$queryRaw`
+      SELECT "id" FROM "Session"
+      WHERE "id" = ${attempt.sessionId} AND "userId" = ${attempt.userId}
+        AND "revokedAt" IS NULL AND "expiresAt" > ${now}
+      FOR SHARE
+    `;
 
     if (!session) {
       return {
         ok: false,
         disposition: 'PAIR_SESSION_INVALID',
         userId: attempt.userId,
-        replyText: 'Your HireOrbit browser session is no longer active. Sign in and generate a new code.',
+        replyText:
+          'Your HireOrbit browser session is no longer active. Sign in and generate a new code.',
       };
     }
 
@@ -232,8 +240,7 @@ export function createTelegramService({
       ok: true,
       disposition: 'PAIRED',
       userId: attempt.userId,
-      replyText:
-        'HireOrbit is paired with this private chat. Use /help for available commands.',
+      replyText: 'HireOrbit is paired with this private chat. Use /help for available commands.',
     };
   }
 
@@ -435,9 +442,7 @@ export function createTelegramService({
     }
 
     const effectiveStatus =
-      binding?.blockedAt || connection.status === 'REVOKED'
-        ? 'REVOKED'
-        : connection.status;
+      binding?.blockedAt || connection.status === 'REVOKED' ? 'REVOKED' : connection.status;
 
     return {
       status: effectiveStatus,
@@ -469,282 +474,403 @@ export function createTelegramService({
     let outcome;
 
     try {
-      outcome = await db.prisma.$transaction(async (tx) => {
-        const existingReceipt = await tx.telegramUpdateReceipt.findUnique({
-          where: { botKey_updateId: { botKey, updateId } },
-          select: { id: true, disposition: true },
-        });
+      outcome = await db.prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`telegram-update:${botKey}:${updateId}`}, 0))`;
 
-        if (existingReceipt) {
-          return { duplicate: true, disposition: existingReceipt.disposition };
-        }
-
-        if (update.message) {
-          const message = update.message;
-
-          if (message.chat?.type !== 'private') {
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              disposition: 'IGNORED_NON_PRIVATE',
-              now,
-            });
-            return { duplicate: false, disposition: 'IGNORED_NON_PRIVATE' };
-          }
-
-          if (!message.from || message.from.is_bot) {
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              disposition: 'IGNORED_BOT',
-              now,
-            });
-            return { duplicate: false, disposition: 'IGNORED_BOT' };
-          }
-
-          const chatId = String(message.chat.id);
-          const telegramUserId = String(message.from.id);
-          const text = typeof message.text === 'string' ? message.text.trim() : '';
-          const startMatch = text.match(START_COMMAND_REGEX);
-
-          if (startMatch && startMatch[1]) {
-            const pairOutcome = await redeemPairingCode(tx, {
-              code: startMatch[1],
-              chatId,
-              telegramUserId,
-              now,
+          const result = await (async () => {
+            const existingReceipt = await tx.telegramUpdateReceipt.findUnique({
+              where: { botKey_updateId: { botKey, updateId } },
+              select: { id: true, disposition: true },
             });
 
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              userId: pairOutcome.userId,
-              disposition: pairOutcome.disposition,
-              now,
-            });
+            if (existingReceipt) {
+              return { duplicate: true, disposition: existingReceipt.disposition };
+            }
 
-            postCommitEffects.push({
-              type: 'sendMessage',
-              chatId,
-              text: pairOutcome.replyText,
-            });
+            if (update.message) {
+              const message = update.message;
 
-            return { duplicate: false, disposition: pairOutcome.disposition };
-          }
+              if (message.chat?.type !== 'private') {
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  disposition: 'IGNORED_NON_PRIVATE',
+                  now,
+                });
+                return { duplicate: false, disposition: 'IGNORED_NON_PRIVATE' };
+              }
 
-          const binding = await tx.telegramBinding.findFirst({
-            where: {
-              chatId,
-              telegramUserId,
-              isActive: true,
-              blockedAt: null,
-              connection: { status: 'CONNECTED' },
-            },
-            include: {
-              connection: { select: { id: true, generation: true, status: true } },
-            },
-          });
+              if (
+                !message.from ||
+                message.from.is_bot ||
+                String(message.from.id) !== String(message.chat.id)
+              ) {
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  disposition: 'IGNORED_BOT',
+                  now,
+                });
+                return { duplicate: false, disposition: 'IGNORED_BOT' };
+              }
 
-          if (!binding) {
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              disposition: 'IGNORED_UNPAIRED',
-              now,
-            });
+              const chatId = String(message.chat.id);
+              const telegramUserId = String(message.from.id);
+              const text = typeof message.text === 'string' ? message.text.trim() : '';
+              const startMatch = text.match(START_COMMAND_REGEX);
 
-            postCommitEffects.push({
-              type: 'sendMessage',
-              chatId,
-              text: 'This chat is not paired with HireOrbit. Generate a pairing code in HireOrbit Coverage.',
-            });
+              if (startMatch && startMatch[1]) {
+                const pairOutcome = await redeemPairingCode(tx, {
+                  code: startMatch[1],
+                  chatId,
+                  telegramUserId,
+                  now,
+                });
 
-            return { duplicate: false, disposition: 'IGNORED_UNPAIRED' };
-          }
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  userId: pairOutcome.userId,
+                  disposition: pairOutcome.disposition,
+                  now,
+                });
 
-          if (typeof commandHandler === 'function') {
-            const cmdResult = await commandHandler(tx, {
-              userId: binding.userId,
-              binding,
-              chatId,
-              text,
-              now,
-            });
+                postCommitEffects.push({
+                  type: 'sendMessage',
+                  chatId,
+                  text: pairOutcome.replyText,
+                });
 
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              userId: binding.userId,
-              disposition: cmdResult?.disposition || 'COMMAND_HANDLED',
-              now,
-            });
+                return { duplicate: false, disposition: pairOutcome.disposition };
+              }
 
-            if (cmdResult?.replyText) {
+              let binding = await tx.telegramBinding.findFirst({
+                where: {
+                  chatId,
+                  telegramUserId,
+                  isActive: true,
+                  blockedAt: null,
+                  connection: { status: 'CONNECTED' },
+                },
+                include: {
+                  connection: { select: { id: true, generation: true, status: true } },
+                },
+              });
+
+              if (binding) {
+                await lockOwnerTransaction(tx, binding.userId);
+                binding = await tx.telegramBinding.findFirst({
+                  where: {
+                    id: binding.id,
+                    isActive: true,
+                    blockedAt: null,
+                    connection: { status: 'CONNECTED', generation: binding.connection.generation },
+                  },
+                  include: { connection: { select: { id: true, generation: true, status: true } } },
+                });
+              }
+
+              if (!binding) {
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  disposition: 'IGNORED_UNPAIRED',
+                  now,
+                });
+
+                postCommitEffects.push({
+                  type: 'sendMessage',
+                  chatId,
+                  text: 'This chat is not paired with HireOrbit. Generate a pairing code in HireOrbit Coverage.',
+                });
+
+                return { duplicate: false, disposition: 'IGNORED_UNPAIRED' };
+              }
+
+              if (typeof commandHandler === 'function') {
+                const cmdResult = await commandHandler(tx, {
+                  userId: binding.userId,
+                  binding,
+                  chatId,
+                  text,
+                  now,
+                });
+
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  userId: binding.userId,
+                  disposition: cmdResult?.disposition || 'COMMAND_HANDLED',
+                  now,
+                });
+
+                if (cmdResult?.replyText) {
+                  postCommitEffects.push({
+                    type: 'sendMessage',
+                    chatId,
+                    text: cmdResult.replyText,
+                    replyMarkup: cmdResult.replyMarkup || null,
+                  });
+                }
+
+                return {
+                  duplicate: false,
+                  disposition: cmdResult?.disposition || 'COMMAND_HANDLED',
+                };
+              }
+
+              await recordUpdateReceipt(tx, {
+                botKey,
+                updateId,
+                userId: binding.userId,
+                disposition: 'COMMAND_UNWIRED',
+                now,
+              });
+
               postCommitEffects.push({
                 type: 'sendMessage',
                 chatId,
-                text: cmdResult.replyText,
-                replyMarkup: cmdResult.replyMarkup || null,
+                text: 'HireOrbit private chat is paired.',
               });
+
+              return { duplicate: false, disposition: 'COMMAND_UNWIRED' };
             }
 
-            return {
-              duplicate: false,
-              disposition: cmdResult?.disposition || 'COMMAND_HANDLED',
-            };
-          }
+            if (update.callback_query) {
+              const callback = update.callback_query;
 
-          await recordUpdateReceipt(tx, {
-            botKey,
-            updateId,
-            userId: binding.userId,
-            disposition: 'COMMAND_UNWIRED',
-            now,
-          });
+              if (
+                callback.from?.is_bot ||
+                (callback.message && callback.message.chat?.type !== 'private')
+              ) {
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  disposition: 'CALLBACK_IGNORED_CONTEXT',
+                  now,
+                });
+                return { duplicate: false, disposition: 'CALLBACK_IGNORED_CONTEXT' };
+              }
 
-          postCommitEffects.push({
-            type: 'sendMessage',
-            chatId,
-            text: 'HireOrbit private chat is paired.',
-          });
+              if (!callback.message?.chat?.id) {
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  disposition: 'CALLBACK_UNSUPPORTED',
+                  now,
+                });
+                return { duplicate: false, disposition: 'CALLBACK_UNSUPPORTED' };
+              }
 
-          return { duplicate: false, disposition: 'COMMAND_UNWIRED' };
-        }
+              const chatId = String(callback.message.chat.id);
+              const telegramUserId = String(callback.from.id);
+              let binding = await tx.telegramBinding.findFirst({
+                where: {
+                  chatId,
+                  telegramUserId,
+                  isActive: true,
+                  blockedAt: null,
+                  connection: { status: 'CONNECTED' },
+                },
+                include: {
+                  connection: { select: { id: true, generation: true, status: true } },
+                },
+              });
 
-        if (update.callback_query) {
-          const callback = update.callback_query;
+              if (binding) {
+                await lockOwnerTransaction(tx, binding.userId);
+                binding = await tx.telegramBinding.findFirst({
+                  where: {
+                    id: binding.id,
+                    isActive: true,
+                    blockedAt: null,
+                    connection: { status: 'CONNECTED', generation: binding.connection.generation },
+                  },
+                  include: { connection: { select: { id: true, generation: true, status: true } } },
+                });
+              }
 
-          if (
-            callback.from?.is_bot ||
-            (callback.message && callback.message.chat?.type !== 'private')
-          ) {
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              disposition: 'CALLBACK_IGNORED_CONTEXT',
-              now,
-            });
-            return { duplicate: false, disposition: 'CALLBACK_IGNORED_CONTEXT' };
-          }
+              if (!binding) {
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  disposition: 'CALLBACK_UNPAIRED',
+                  now,
+                });
 
-          if (!callback.message?.chat?.id) {
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              disposition: 'CALLBACK_UNSUPPORTED',
-              now,
-            });
-            return { duplicate: false, disposition: 'CALLBACK_UNSUPPORTED' };
-          }
+                postCommitEffects.push({
+                  type: 'answerCallbackQuery',
+                  callbackQueryId: callback.id,
+                  text: 'Chat is not paired.',
+                });
 
-          const chatId = String(callback.message.chat.id);
-          const telegramUserId = String(callback.from.id);
-          const binding = await tx.telegramBinding.findFirst({
-            where: {
-              chatId,
-              telegramUserId,
-              isActive: true,
-              blockedAt: null,
-              connection: { status: 'CONNECTED' },
-            },
-            include: {
-              connection: { select: { id: true, generation: true, status: true } },
-            },
-          });
+                return { duplicate: false, disposition: 'CALLBACK_UNPAIRED' };
+              }
 
-          if (!binding) {
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              disposition: 'CALLBACK_UNPAIRED',
-              now,
-            });
+              if (typeof callbackHandler === 'function') {
+                const cbResult = await callbackHandler(tx, {
+                  userId: binding.userId,
+                  binding,
+                  callback,
+                  chatId,
+                  now,
+                });
 
-            postCommitEffects.push({
-              type: 'answerCallbackQuery',
-              callbackQueryId: callback.id,
-              text: 'Chat is not paired.',
-            });
+                await recordUpdateReceipt(tx, {
+                  botKey,
+                  updateId,
+                  userId: binding.userId,
+                  disposition: cbResult?.disposition || 'CALLBACK_HANDLED',
+                  now,
+                });
 
-            return { duplicate: false, disposition: 'CALLBACK_UNPAIRED' };
-          }
+                if (Array.isArray(cbResult?.postCommitEffects)) {
+                  postCommitEffects.push(...cbResult.postCommitEffects);
+                }
 
-          if (typeof callbackHandler === 'function') {
-            const cbResult = await callbackHandler(tx, {
-              userId: binding.userId,
-              binding,
-              callback,
-              chatId,
-              now,
-            });
+                return {
+                  duplicate: false,
+                  disposition: cbResult?.disposition || 'CALLBACK_HANDLED',
+                };
+              }
 
-            await recordUpdateReceipt(tx, {
-              botKey,
-              updateId,
-              userId: binding.userId,
-              disposition: cbResult?.disposition || 'CALLBACK_HANDLED',
-              now,
-            });
+              await recordUpdateReceipt(tx, {
+                botKey,
+                updateId,
+                userId: binding.userId,
+                disposition: 'CALLBACK_UNWIRED',
+                now,
+              });
 
-            if (Array.isArray(cbResult?.postCommitEffects)) {
-              postCommitEffects.push(...cbResult.postCommitEffects);
+              postCommitEffects.push({
+                type: 'answerCallbackQuery',
+                callbackQueryId: callback.id,
+                text: 'Action unavailable right now.',
+              });
+
+              return { duplicate: false, disposition: 'CALLBACK_UNWIRED' };
             }
 
-            return {
-              duplicate: false,
-              disposition: cbResult?.disposition || 'CALLBACK_HANDLED',
-            };
+            await recordUpdateReceipt(tx, {
+              botKey,
+              updateId,
+              disposition: 'IGNORED_UNSUPPORTED',
+              now,
+            });
+
+            return { duplicate: false, disposition: 'IGNORED_UNSUPPORTED' };
+          })();
+
+          if (!result.duplicate && postCommitEffects.length) {
+            const receipt = await tx.telegramUpdateReceipt.findUnique({
+              where: { botKey_updateId: { botKey, updateId } },
+              select: { userId: true },
+            });
+            const chatId = String(
+              update.message?.chat?.id || update.callback_query?.message?.chat?.id || '',
+            );
+            const binding = receipt?.userId
+              ? await tx.telegramBinding.findFirst({
+                  where: {
+                    userId: receipt.userId,
+                    chatId,
+                    isActive: true,
+                    blockedAt: null,
+                    connection: { status: 'CONNECTED' },
+                  },
+                  include: { connection: { select: { generation: true } } },
+                })
+              : null;
+
+            if (binding) {
+              // Persist only a safe outcome code, never raw messages, updates, or callback capabilities.
+              // If the immediate reply fails or the process crashes, dispatch a neutral dashboard receipt.
+              const fallback = await tx.notificationOutbox.create({
+                data: {
+                  userId: binding.userId,
+                  bindingId: binding.id,
+                  bindingGeneration: binding.connection.generation,
+                  type: 'TELEGRAM_WEBHOOK_RESULT',
+                  channel: 'TELEGRAM',
+                  dedupKey: `telegram-result:${botKey}:${updateId}`,
+                  payload: { disposition: result.disposition },
+                  scheduledAt: now,
+                },
+              });
+              result.replyReceipt = fallback;
+              const user = await tx.user.findUnique({
+                where: { id: binding.userId },
+                select: { settings: true },
+              });
+              result.replyPrivacyMode = resolveGuardianPreferences(
+                user?.settings,
+              ).telegramPrivacyMode;
+            }
           }
 
-          await recordUpdateReceipt(tx, {
-            botKey,
-            updateId,
-            userId: binding.userId,
-            disposition: 'CALLBACK_UNWIRED',
-            now,
-          });
-
-          postCommitEffects.push({
-            type: 'answerCallbackQuery',
-            callbackQueryId: callback.id,
-            text: 'Action unavailable right now.',
-          });
-
-          return { duplicate: false, disposition: 'CALLBACK_UNWIRED' };
-        }
-
-        await recordUpdateReceipt(tx, {
-          botKey,
-          updateId,
-          disposition: 'IGNORED_UNSUPPORTED',
-          now,
-        });
-
-        return { duplicate: false, disposition: 'IGNORED_UNSUPPORTED' };
-      });
+          return result;
+        },
+        { maxWait: 10_000, timeout: 20_000 },
+      );
     } catch (err) {
       if (err?.code === 'P2002') {
-        return { duplicate: true, disposition: 'DUPLICATE_CONCURRENT' };
+        const receipt = await db.prisma.telegramUpdateReceipt.findUnique({
+          where: { botKey_updateId: { botKey, updateId } },
+          select: { disposition: true },
+        });
+
+        if (receipt) {
+          return { duplicate: true, disposition: receipt.disposition };
+        }
       }
 
       throw err;
     }
 
-    if (telegramClient && !outcome.duplicate) {
+    let replyAccepted = false;
+    let canReply = true;
+
+    if (outcome.replyReceipt) {
+      const receipt = outcome.replyReceipt;
+      const [binding, user] = await Promise.all([
+        db.prisma.telegramBinding.findFirst({
+          where: {
+            id: receipt.bindingId,
+            userId: receipt.userId,
+            isActive: true,
+            blockedAt: null,
+            connection: { status: 'CONNECTED', generation: receipt.bindingGeneration },
+          },
+          select: { id: true },
+        }),
+        db.prisma.user.findUnique({ where: { id: receipt.userId }, select: { settings: true } }),
+      ]);
+      // Changed privacy falls back to the neutral durable receipt, never the old detailed text.
+      canReply = Boolean(
+        binding &&
+        user &&
+        resolveGuardianPreferences(user.settings).telegramPrivacyMode === outcome.replyPrivacyMode,
+      );
+    }
+
+    if (telegramClient && !outcome.duplicate && canReply) {
       for (const effect of postCommitEffects) {
         try {
           if (effect.type === 'sendMessage' && telegramClient.sendMessage) {
-            await telegramClient.sendMessage({
+            const sent = await telegramClient.sendMessage({
               chatId: effect.chatId,
               text: effect.text,
               replyMarkup: effect.replyMarkup || null,
             });
+            replyAccepted ||= sent?.status === 'ACCEPTED';
           } else if (effect.type === 'answerCallbackQuery' && telegramClient.answerCallbackQuery) {
-            await telegramClient.answerCallbackQuery({
+            const answered = await telegramClient.answerCallbackQuery({
               callbackQueryId: effect.callbackQueryId,
               text: effect.text || '',
               showAlert: Boolean(effect.showAlert),
             });
+            replyAccepted ||= answered?.ok === true;
           } else if (
             effect.type === 'editMessageReplyMarkup' &&
             telegramClient.editMessageReplyMarkup
@@ -764,7 +890,30 @@ export function createTelegramService({
       }
     }
 
-    return outcome;
+    if (replyAccepted && outcome.replyReceipt) {
+      const receipt = outcome.replyReceipt;
+      await withOwnerTransaction(db, receipt.userId, async (tx) => {
+        const current = await tx.telegramBinding.findFirst({
+          where: {
+            id: receipt.bindingId,
+            userId: receipt.userId,
+            isActive: true,
+            blockedAt: null,
+            connection: { status: 'CONNECTED', generation: receipt.bindingGeneration },
+          },
+          select: { id: true },
+        });
+
+        await tx.notificationOutbox.updateMany({
+          where: { id: receipt.id, state: 'QUEUED', fenceToken: 0 },
+          data: current
+            ? { state: 'ACCEPTED' }
+            : { state: 'CANCELLED', lastErrorCode: 'DELIVERY_CONTEXT_CHANGED' },
+        });
+      });
+    }
+
+    return { duplicate: outcome.duplicate, disposition: outcome.disposition };
   }
 
   return {

@@ -181,7 +181,7 @@ test(
       where: { userId: ownerA.user.id },
       orderBy: { channel: 'asc' },
     });
-    assert.equal(outboxAfterCap.length, 2);
+    assert.equal(outboxAfterCap.length, 4); // Explicit reminder plus future Guardian warning, per channel.
     assert.equal(outboxAfterCap[0].priority, 'URGENT');
 
     // 2. Concurrent SKIP LOCKED claims pull disjoint rows; tick drains IN_APP + fake TELEGRAM.

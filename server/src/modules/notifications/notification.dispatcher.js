@@ -1,9 +1,7 @@
 import { Prisma } from '../../generated/prisma/client.ts';
-import { taskBucket } from '../tasks/task.policy.js';
-import {
-  evaluateOutboxBeforeDispatch,
-  resolveGuardianPreferences,
-} from './guardian.policy.js';
+import { withOwnerTransaction } from '../../shared/transaction.js';
+import { summarizeOpenTasks } from '../tasks/task.service.js';
+import { evaluateOutboxBeforeDispatch, resolveGuardianPreferences } from './guardian.policy.js';
 import { normalizeTelegramTransportResult } from './transport.contract.js';
 
 const DEFAULT_LEASE_MS = 45_000;
@@ -21,6 +19,10 @@ export async function claimNextDueNotification(
   db,
   { userIds = null, excludeIds = [], leaseMs = DEFAULT_LEASE_MS, now = new Date() } = {},
 ) {
+  if (Array.isArray(userIds) && userIds.length === 0) {
+    return null;
+  }
+
   const current = new Date(now);
   const leaseUntil = new Date(current.getTime() + leaseMs);
   const scopeUsers = Array.isArray(userIds) && userIds.length > 0;
@@ -35,7 +37,7 @@ export async function claimNextDueNotification(
       : Prisma.empty;
 
     const candidates = await tx.$queryRaw`
-      SELECT "id"
+      SELECT "id", "state"
       FROM "NotificationOutbox"
       WHERE (
         ("state" = 'QUEUED' AND "scheduledAt" <= ${current} AND ("nextAttemptAt" IS NULL OR "nextAttemptAt" <= ${current}))
@@ -67,6 +69,7 @@ export async function claimNextDueNotification(
         state: 'SENDING',
         leaseUntil,
         fenceToken: { increment: 1 },
+        ...(candidates[0].state === 'SENDING' ? { attempts: { increment: 1 } } : {}),
       },
     });
 
@@ -78,7 +81,7 @@ export async function claimNextDueNotification(
  * Query aggregate outbox backlog counts and oldest due notification age for coverage/heartbeat telemetry.
  */
 export async function getNotificationBacklogStats(db, { userIds = null, now = new Date() } = {}) {
-  const scopeFilter = Array.isArray(userIds) && userIds.length > 0 ? { userId: { in: userIds } } : {};
+  const scopeFilter = Array.isArray(userIds) ? { userId: { in: userIds } } : {};
 
   const [queuedCount, failedCount, deadLetterCount, oldestDue] = await Promise.all([
     db.prisma.notificationOutbox.count({ where: { ...scopeFilter, state: 'QUEUED' } }),
@@ -113,6 +116,72 @@ export async function getNotificationBacklogStats(db, { userIds = null, now = ne
  * Create the fenced outbox dispatcher for due IN_APP and injectable Telegram deliveries.
  */
 export function createNotificationDispatcher({ db, env, telegramTransport = null, logger = null }) {
+  /** Fence provider results against disconnect/re-pair and changes to the linked domain record. */
+  async function contextIsCurrent(tx, outbox) {
+    if (
+      outbox.type === 'TASK_CORRECTION' &&
+      !(await tx.actionTask.findFirst({
+        where: {
+          id: outbox.payload.taskId,
+          userId: outbox.userId,
+          generation: outbox.payload.generation,
+          state: outbox.payload.state,
+        },
+        select: { id: true },
+      }))
+    ) {
+      return false;
+    }
+
+    if (
+      outbox.bindingId &&
+      !(await tx.telegramBinding.findFirst({
+        where: {
+          id: outbox.bindingId,
+          userId: outbox.userId,
+          isActive: true,
+          blockedAt: null,
+          connection: { status: 'CONNECTED', generation: outbox.bindingGeneration },
+        },
+        select: { id: true },
+      }))
+    ) {
+      return false;
+    }
+
+    if (
+      outbox.taskId &&
+      !(await tx.actionTask.findFirst({
+        where: {
+          id: outbox.taskId,
+          userId: outbox.userId,
+          state: 'OPEN',
+          generation: outbox.generation,
+        },
+        select: { id: true },
+      }))
+    ) {
+      return false;
+    }
+
+    if (
+      outbox.reviewItemId &&
+      !(await tx.reviewItem.findFirst({
+        where: {
+          id: outbox.reviewItemId,
+          userId: outbox.userId,
+          state: 'PENDING',
+          version: outbox.reviewVersion,
+        },
+        select: { id: true },
+      }))
+    ) {
+      return false;
+    }
+
+    return true;
+  }
+
   /** Load fresh owner, task/review, and Telegram binding context inside a short transaction. */
   async function loadPreDispatchContext(outbox) {
     return db.prisma.$transaction(async (tx) => {
@@ -124,7 +193,9 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
         ? await tx.actionTask.findFirst({
             where: { id: outbox.taskId, userId: outbox.userId },
             include: {
-              application: { select: { id: true, company: true, roleTitle: true, stage: true, archivedAt: true } },
+              application: {
+                select: { id: true, company: true, roleTitle: true, stage: true, archivedAt: true },
+              },
               contact: { select: { id: true, noFollowUp: true } },
             },
           })
@@ -153,32 +224,13 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
 
       if (outbox.type === 'DAILY_BRIEFING') {
         const now = new Date();
-        const openTasks = await tx.actionTask.findMany({
-          where: { userId: outbox.userId, state: 'OPEN' },
-          take: 100,
-        });
-        let overdueCount = 0;
-        let dueTodayCount = 0;
-        let confirmDetailsCount = 0;
-
-        for (const row of openTasks) {
-          if (row.type === 'CONFIRM_DETAILS') {
-            confirmDetailsCount += 1;
-          } else {
-            const bucket = taskBucket(row, now);
-            if (bucket === 'overdue') {
-              overdueCount += 1;
-            } else if (bucket === 'due') {
-              dueTodayCount += 1;
-            }
-          }
-        }
+        const summary = await summarizeOpenTasks(tx, { userId: outbox.userId, now });
 
         const pendingReviewCount = await tx.reviewItem.count({
           where: { userId: outbox.userId, state: 'PENDING' },
         });
 
-        extraPayload.summaryText = `Overdue: ${overdueCount}, Due today: ${dueTodayCount}, Confirm details: ${confirmDetailsCount}, Pending review: ${pendingReviewCount}.`;
+        extraPayload.summaryText = `Overdue: ${summary.overdue}, Due today: ${summary.due}, Confirm details: ${summary.confirmDetails}, Pending review: ${pendingReviewCount}.`;
       }
 
       return { user, task, reviewItem, binding, extraPayload };
@@ -187,17 +239,26 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
 
   /** Persist a conditional fenced outcome only if this worker still holds the active fence & lease. */
   async function commitFencedUpdate(outbox, data, { currentNow = new Date() } = {}) {
-    const result = await db.prisma.notificationOutbox.updateMany({
-      where: {
-        id: outbox.id,
-        state: 'SENDING',
-        fenceToken: outbox.fenceToken,
-        leaseUntil: { gt: currentNow },
-      },
-      data,
-    });
+    return withOwnerTransaction(db, outbox.userId, async (tx) => {
+      const current = await contextIsCurrent(tx, outbox);
+      const result = await tx.notificationOutbox.updateMany({
+        where: {
+          id: outbox.id,
+          state: 'SENDING',
+          fenceToken: outbox.fenceToken,
+          leaseUntil: { gt: new Date(Math.max(currentNow.getTime(), Date.now())) },
+        },
+        data: current
+          ? data
+          : {
+              state: 'CANCELLED',
+              leaseUntil: null,
+              lastErrorCode: 'DELIVERY_CONTEXT_CHANGED',
+            },
+      });
 
-    return result.count === 1;
+      return current && result.count === 1;
+    });
   }
 
   /** Drain up to `limit` due notifications cleanly within the reserved urgent tick budget. */
@@ -231,10 +292,22 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
       claimed += 1;
       attemptedIds.push(outbox.id);
 
-      const { user, task, reviewItem, binding, extraPayload } = await loadPreDispatchContext(outbox);
+      if (outbox.attempts >= MAX_ATTEMPTS) {
+        await commitFencedUpdate(outbox, {
+          state: 'DEAD_LETTER',
+          leaseUntil: null,
+          nextAttemptAt: null,
+          lastErrorCode: 'DELIVERY_UNCERTAIN_EXHAUSTED',
+        });
+        deadLettered += 1;
+        continue;
+      }
+
+      const { user, task, reviewItem, binding, extraPayload } =
+        await loadPreDispatchContext(outbox);
       const enrichedOutbox =
         extraPayload && Object.keys(extraPayload).length > 0
-          ? { ...outbox, payload: { ...(outbox.payload || {}), ...extraPayload } }
+          ? { ...outbox, payload: { ...outbox.payload, ...extraPayload } }
           : outbox;
 
       if (!user) {
@@ -250,10 +323,10 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
       const prefs = resolveGuardianPreferences(user.settings);
       const bindingActive = Boolean(
         binding &&
-          binding.isActive &&
-          !binding.blockedAt &&
-          binding.connection?.status === 'CONNECTED' &&
-          binding.connection.generation === outbox.bindingGeneration,
+        binding.isActive &&
+        !binding.blockedAt &&
+        binding.connection?.status === 'CONNECTED' &&
+        binding.connection.generation === outbox.bindingGeneration,
       );
 
       const decision = evaluateOutboxBeforeDispatch({
@@ -374,7 +447,35 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
         if (!env?.TELEGRAM_ENABLED || typeof telegramTransport?.sendNotification !== 'function') {
           rawOutcome = { status: 'TRANSIENT_ERROR', errorCode: 'TELEGRAM_TRANSPORT_UNCONFIGURED' };
         } else {
+          /** Revalidate after keyboard preparation as it can consume most of a lease. */
+          async function beforeSend() {
+            return withOwnerTransaction(db, outbox.userId, async (tx) => {
+              const lease = await tx.notificationOutbox.findFirst({
+                where: {
+                  id: outbox.id,
+                  state: 'SENDING',
+                  fenceToken: outbox.fenceToken,
+                  leaseUntil: { gt: new Date() },
+                },
+                select: { id: true },
+              });
+              const currentUser = await tx.user.findUnique({
+                where: { id: outbox.userId },
+                select: { settings: true, timezone: true },
+              });
+              return Boolean(
+                lease &&
+                currentUser &&
+                currentUser.timezone === user.timezone &&
+                JSON.stringify(resolveGuardianPreferences(currentUser.settings)) ===
+                  JSON.stringify(prefs) &&
+                (await contextIsCurrent(tx, outbox)),
+              );
+            });
+          }
+
           rawOutcome = await telegramTransport.sendNotification({
+            beforeSend,
             outbox: enrichedOutbox,
             binding,
             user,
@@ -418,13 +519,29 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
       }
 
       if (normalized.status === 'PERMANENT_BLOCKED') {
-        await db.prisma.$transaction(async (tx) => {
+        await withOwnerTransaction(db, outbox.userId, async (tx) => {
+          if (!(await contextIsCurrent(tx, outbox))) {
+            await tx.notificationOutbox.updateMany({
+              where: {
+                id: outbox.id,
+                state: 'SENDING',
+                fenceToken: outbox.fenceToken,
+                leaseUntil: { gt: new Date() },
+              },
+              data: {
+                state: 'CANCELLED',
+                leaseUntil: null,
+                lastErrorCode: 'DELIVERY_CONTEXT_CHANGED',
+              },
+            });
+            return;
+          }
           const updated = await tx.notificationOutbox.updateMany({
             where: {
               id: outbox.id,
               state: 'SENDING',
               fenceToken: outbox.fenceToken,
-              leaseUntil: { gt: settleTime },
+              leaseUntil: { gt: new Date() },
             },
             data: {
               state: 'DEAD_LETTER',

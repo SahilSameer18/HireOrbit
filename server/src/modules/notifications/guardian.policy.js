@@ -282,7 +282,10 @@ function scheduleAlertWithQuietHours({
   const baseAt = plannedAt.getTime() < now.getTime() ? now : plannedAt;
   let scheduledAt = baseAt;
 
-  if ((!isUrgent || !prefs.allowUrgentDuringQuietHours) && isInQuietHours(baseAt, timezone, prefs)) {
+  if (
+    (!isUrgent || !prefs.allowUrgentDuringQuietHours) &&
+    isInQuietHours(baseAt, timezone, prefs)
+  ) {
     scheduledAt = nextQuietHoursExit(baseAt, timezone, prefs);
   }
 
@@ -338,7 +341,7 @@ export function computeTaskNotificationPlan({
   }
 
   if (task.type === 'COLD_FOLLOWUP') {
-    if (confirmedOutreachCount > prefs.maxUnansweredFollowUps) {
+    if (confirmedOutreachCount >= prefs.maxUnansweredFollowUps) {
       return { suppressed: true, reason: 'MAX_UNANSWERED_FOLLOW_UPS_REACHED', alerts: [] };
     }
 
@@ -456,7 +459,9 @@ export function computeTaskNotificationPlan({
     };
   }
 
-  if (['INTERVIEW', 'ASSESSMENT_DEADLINE', 'OFFER_DECISION'].includes(task.type)) {
+  if (
+    ['INTERVIEW', 'ASSESSMENT_DEADLINE', 'OFFER_DEADLINE', 'OFFER_DECISION'].includes(task.type)
+  ) {
     const dueAt = task.dueAt ? new Date(task.dueAt) : null;
 
     if (!dueAt) {
@@ -485,15 +490,16 @@ export function computeTaskNotificationPlan({
       },
       {
         kind: task.type === 'INTERVIEW' ? 'INTERVIEW_WARNING_1H' : `${task.type}_WARNING_2H`,
-        plannedAt: new Date(
-          dueAt.getTime() - (task.type === 'INTERVIEW' ? 1 : 2) * MS_PER_HOUR,
-        ),
+        plannedAt: new Date(dueAt.getTime() - (task.type === 'INTERVIEW' ? 1 : 2) * MS_PER_HOUR),
         isUrgent: true,
       },
     ];
 
     const alerts = candidates
-      .filter((c) => c.plannedAt.getTime() >= current.getTime() && c.plannedAt.getTime() < dueAt.getTime())
+      .filter(
+        (c) =>
+          c.plannedAt.getTime() >= current.getTime() && c.plannedAt.getTime() < dueAt.getTime(),
+      )
       .map((c) =>
         scheduleAlertWithQuietHours({
           plannedAt: c.plannedAt,
@@ -540,7 +546,11 @@ export function evaluateOutboxBeforeDispatch({
   }
 
   if (outbox.reviewItemId) {
-    if (!reviewItem || reviewItem.state !== 'PENDING' || reviewItem.version !== outbox.reviewVersion) {
+    if (
+      !reviewItem ||
+      reviewItem.state !== 'PENDING' ||
+      reviewItem.version !== outbox.reviewVersion
+    ) {
       return { eligible: false, action: 'CANCEL', reason: 'REVIEW_STALE_OR_RESOLVED' };
     }
   }
@@ -585,7 +595,10 @@ export function evaluateOutboxBeforeDispatch({
     }
   }
 
-  if ((!isUrgent || !prefs.allowUrgentDuringQuietHours) && isInQuietHours(current, timezone, prefs)) {
+  if (
+    (!isUrgent || !prefs.allowUrgentDuringQuietHours) &&
+    isInQuietHours(current, timezone, prefs)
+  ) {
     const deferUntil = nextQuietHoursExit(current, timezone, prefs);
 
     if (

@@ -362,7 +362,7 @@ test(
           chat: { id: 8100, type: 'private' },
           text: cmd,
         },
-      }).expect(200);
+      }).expect((res) => assert.equal(res.status, 200, `Command ${cmd}: ${JSON.stringify(res.body)}`));
     }
 
     const followupsMsg = sentMessages.find((m) => /Follow-ups & Replies/i.test(m.text));
@@ -503,7 +503,7 @@ test(
         userId: owner.user.id,
         bindingId: binding.id,
         bindingGeneration: binding.connection.generation,
-        tokenHash: hashToken(pastDueToken),
+        tokenHash: hashToken(`${pastDueToken}:2h`),
         actionType: 'SNOZE_TASK',
         targetId: updatedInterviewTask.id,
         expectedVersion: updatedInterviewTask.generation,

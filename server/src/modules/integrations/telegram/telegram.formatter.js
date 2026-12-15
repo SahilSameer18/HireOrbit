@@ -2,6 +2,7 @@ import { localDateAt } from '../../../utils/timezone.js';
 
 const MAX_TELEGRAM_TEXT_LENGTH = 900;
 const MAX_FIELD_LENGTH = 80;
+// eslint-disable-next-line no-control-regex -- Strip control characters from untrusted display fields.
 const CONTROL_CHAR_REGEX = /[\u0000-\u001F\u007F]/g;
 const EMAIL_REGEX = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
 const URL_REGEX = /\bhttps?:\/\/[^\s<>()]+/gi;
@@ -11,6 +12,7 @@ const TASK_TYPE_LABELS = {
   INTERVIEW: 'Interview',
   ASSESSMENT_DEADLINE: 'Assessment Deadline',
   OFFER_DECISION: 'Offer Decision',
+  OFFER_DEADLINE: 'Offer Decision',
   CONFIRM_DETAILS: 'Confirm Details',
   REPLY_REQUIRED: 'Reply Needed',
   COLD_FOLLOWUP: 'Cold Follow-up',
@@ -141,6 +143,26 @@ export function formatOutboxNotification({
   const dashboardUrl = buildSafeAppUrl(appOrigin, dashboardPath);
   const httpsButton = buildSafeDashboardButton(appOrigin, dashboardPath);
 
+  if (outbox?.type === 'TASK_CORRECTION') {
+    return {
+      text: clampTelegramText([
+        'HireOrbit — A previously notified item changed. Check the dashboard for its current status.',
+        dashboardUrl ? `Open: ${dashboardUrl}` : null,
+      ]),
+      replyMarkup: httpsButton ? { inline_keyboard: [[httpsButton]] } : null,
+    };
+  }
+
+  if (outbox?.type === 'TELEGRAM_WEBHOOK_RESULT') {
+    return {
+      text: clampTelegramText([
+        'HireOrbit — Your Telegram request was recorded. Open the dashboard to check its outcome.',
+        dashboardUrl ? `Open: ${dashboardUrl}` : null,
+      ]),
+      replyMarkup: httpsButton ? { inline_keyboard: [[httpsButton]] } : null,
+    };
+  }
+
   if (privacyMode === 'GENERIC') {
     let headline = 'HireOrbit — Action needed on a tracked item.';
 
@@ -225,7 +247,16 @@ export function createTelegramTransport({
   prepareReplyMarkup = null,
 }) {
   return {
-    async sendNotification({ outbox, binding, user, task, reviewItem, application, prefs }) {
+    async sendNotification({
+      outbox,
+      binding,
+      user,
+      task,
+      reviewItem,
+      application,
+      prefs,
+      beforeSend,
+    }) {
       const preparedMarkup =
         typeof prepareReplyMarkup === 'function'
           ? await prepareReplyMarkup({ outbox, binding, user, task, reviewItem, prefs })
@@ -240,6 +271,10 @@ export function createTelegramTransport({
         appOrigin,
         replyMarkup: preparedMarkup,
       });
+
+      if (beforeSend && !(await beforeSend())) {
+        return { status: 'TRANSIENT_ERROR', errorCode: 'TELEGRAM_CONTEXT_CHANGED' };
+      }
 
       return telegramClient.sendMessage({
         chatId: binding.chatId,

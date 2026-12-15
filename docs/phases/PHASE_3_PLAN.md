@@ -9,6 +9,8 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 **Execution boundary:** Exactly six subphases, 3.1–3.6. Define an injectable transport contract in 3.1, test 3.2 against a fake transport, and wire the real Telegram client in 3.3; this ordering does not imply live delivery before pairing exists. Reuse the existing `jobs/` runner, `scheduler/` trigger, `NotificationOutbox`, and `BotAction` schema foundations rather than building a second queue or workflow builder.
 
+**Backend audit (2026-12-15):** 121 PostgreSQL-backed tests passed with zero skips after correcting callback atomicity/capability binding, duplicate sends, command-reply fallback, re-pair fencing, Guardian enqueueing/cadence, complete summary counts and accepted-alert corrections. See the latest DEVLOG entry. This does not close the remaining 3.5 preference/UI boundary or 3.6 failure/live gates; deployment is deferred by the owner.
+
 **Prerequisite baseline already in place:**
 - **Phase 1 & Phase 2 schemas:** `NotificationOutbox` (`taskId`, `generation`, `dedupKey`, `state`, `leaseUntil`, `providerMessageId`), `BotAction` (`bindingId`, `actionType`, `targetId`, `expectedVersion`, `expiresAt`, `consumedAt`), `ActionTask` generation fencing (`assertNotSending` already blocks task mutations while outbox rows are `SENDING`), and `IntegrationConnection` / `CoverageGap`.
 - **Job runner & scheduler:** `server/src/jobs/` (`FOR UPDATE SKIP LOCKED`, `fenceToken`, retries/dead-letter, `SchedulerHeartbeat`, signed `POST /api/v1/internal/jobs/tick`) plus `scheduler/worker.mjs` & `scripts/run-sync-tick.mjs`.
@@ -154,10 +156,14 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ### Tasks
 1. **Preferences & Telegram integration UI (`client/src/features/coverage/TelegramIntegrationPanel.jsx`, `CoveragePage.jsx`, `SettingsPage.jsx`):**
+   - Keep `api/` framework-independent and reuse `hooks/useResource.js`; place Telegram-specific fetching/pairing hooks with Coverage. Preserve the pearl/ink/Aspekta theme, current navigation and accessible shared components. No new animation library or separate notification route is required.
+   - Verify preference changes against existing future intents: disabling/changing quiet hours, briefing time or timezone must reconcile pending work without replaying accepted briefings or overriding explicit manual snoozes. Close this backend/UI boundary as part of 3.5.
    - Update `SettingsPage.jsx` to edit and persist reminder & Guardian preferences via `PATCH /api/v1/me/preferences`: quiet hours (`quietHoursStart` / `quietHoursEnd`, `allowUrgentDuringQuietHours`), daily briefing toggle & local time, follow-up cadence defaults, and Telegram disclosure mode (`Generic minimal` default vs `Show company/role & confirmed time`).
    - Add `TelegramIntegrationPanel.jsx` in `CoveragePage.jsx` (gracefully handling `404` when `TELEGRAM_ENABLED=false` without fake error alerts):
      - Pair Telegram modal/inline flow displaying generated 10-minute one-time `/start <code>` command + copy button + `t.me` link, live pairing status badge, Disconnect button, blocked/revoked reconnect prompts, and last delivered alert freshness.
+     - Poll status only during an active pairing flow; stop on success, expiry, dismissal or unmount. Keep codes in transient state, never local storage. Handle loading/empty/error/success states and duplicate submissions. Distinguish Telegram acceptance from phone receipt in labels.
 2. **In-app notifications & Today health visibility (`TodayPage.jsx`, notification history drawer/section):**
+   - Use one history drawer/section in the existing workspace with cursor pagination, channel/state labels, mark-read feedback and safe target links. Include correction and command-result receipts without exposing internal capabilities or bindings.
    - Display Telegram/notification delivery health or open delivery gaps subtly alongside coverage health on `TodayPage.jsx` (and warn honestly when remote alerts are disconnected/degraded, recommending native phone calendar reminders).
    - Surface recent `IN_APP` / `TELEGRAM` notification history (`GET /api/v1/notifications`) with one-click Mark read (`POST /api/v1/notifications/:id/read`) and deep links to the target application/review.
 3. **Verification & Accessibility:**
@@ -177,12 +183,14 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ### Tasks
 1. **Concurrency & failure-drill suite (`server/test/phase3-notifications.integration.test.js`, `phase3-telegram.integration.test.js`):**
+   - Extend the new `phase3-audit.integration.test.js` cases; explicitly exercise same-owner web/bot mutations, context changes after keyboard preparation, repeated lease expiry and bound capability arguments. Verify confirmed interview completion and promised-date follow-up behavior through real domain entry points, not just pure policy tests.
    - **Reschedule / Done race while queued:** Task rescheduled (`INTERVIEW_RESCHEDULED`) or marked `DONE` while `QUEUED` outbox alert exists → old generation cancelled, new generation has one semantic notification intent; stale work is suppressed before send where possible and accepted obsolete alerts receive a correction.
    - **Mid-dispatch `SENDING` lock & retry:** Concurrent `/internal/jobs/tick` invocations claim disjoint outbox leases (`SKIP LOCKED`), handle `429 retry_after` & transient `500`, and verify duplicate Telegram webhook/callback redelivery leaves domain state unchanged.
    - **Missed schedule recovery:** Simulate missed tick intervals → overdue deadlines recover via one summary rather than firing stale obsolete pre-deadline reminders.
    - **Cross-source dedup:** Gmail confirmation + simulated extension capture converging on one application produce one semantic urgent/action intent per task generation, reminder kind and channel/recipient; separately exercise the documented external acceptance/commit duplicate window.
    - **Feature isolation:** Full test pass with `TELEGRAM_ENABLED=false` confirming Phases 1 & 2 work completely unblocked.
 2. **Controlled real-device verification (when hosted URL + test bot configured):**
+   - Deployment is deferred by the owner. Finish local/mock-provider drills first; do not create Render services, tunnels or hosted triggers without a new explicit request. Keep all live gates unchecked while deployment is deferred. Local implementation completion and external release verification must be reported separately.
    - Deploy/run protected tick + Telegram bot webhook in test environment, pair your consenting Telegram chat, close browser completely, trigger synthetic interview/assessment + due follow-up tasks, confirm receipt on phone, and test inline `Done` & `Snooze`.
    - Record observed end-to-end delivery latency, cold-start behavior, and any remaining limitations honestly in `docs/DEVLOG.md`.
 3. **Phase 3 final checks & documentation closeout:**

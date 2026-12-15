@@ -1,6 +1,7 @@
 import { enqueueCoalescedSyncJob } from '../gmail/gmail.queue.js';
 import { resolveGuardianPreferences } from '../../notifications/guardian.policy.js';
 import { taskBucket } from '../../tasks/task.policy.js';
+import { summarizeOpenTasks } from '../../tasks/task.service.js';
 import {
   buildReviewQuickActionKeyboard,
   buildTaskQuickActionKeyboard,
@@ -14,7 +15,12 @@ import {
 } from './telegram.formatter.js';
 
 const SYNC_COOLDOWN_MS = 5 * 60 * 1000;
-const FOLLOWUP_TASK_TYPES = ['COLD_FOLLOWUP', 'PORTAL_CHECKIN', 'POST_INTERVIEW_FOLLOWUP', 'REPLY_REQUIRED'];
+const FOLLOWUP_TASK_TYPES = [
+  'COLD_FOLLOWUP',
+  'PORTAL_CHECKIN',
+  'POST_INTERVIEW_FOLLOWUP',
+  'REPLY_REQUIRED',
+];
 
 /** Parse normalized slash command name without @BotUsername mention suffix. */
 function parseCommandName(rawText) {
@@ -132,6 +138,7 @@ export function createTelegramCommandHandler({ env, appOrigin = 'http://localhos
     }
 
     if (command === 'today') {
+      const summary = await summarizeOpenTasks(tx, { userId, now });
       const openTasks = await tx.actionTask.findMany({
         where: { userId, state: 'OPEN' },
         orderBy: [{ dueAt: 'asc' }, { createdAt: 'asc' }],
@@ -158,7 +165,7 @@ export function createTelegramCommandHandler({ env, appOrigin = 'http://localhos
 
       if (!minimal) {
         const lines = [
-          `HireOrbit Today Summary: ${overdue.length} overdue, ${due.length} due today, ${confirmDetails.length} needing confirmation, ${pendingReviewCount} pending reviews.`,
+          `HireOrbit Today Summary: ${summary.overdue} overdue, ${summary.due} due today, ${summary.confirmDetails} needing confirmation, ${pendingReviewCount} pending reviews.`,
           todayUrl ? `Open: ${todayUrl}` : null,
         ].filter(Boolean);
         const btn = buildSafeDashboardButton(appOrigin, '/today', 'Open Today');
@@ -171,7 +178,7 @@ export function createTelegramCommandHandler({ env, appOrigin = 'http://localhos
 
       const prioritized = [...overdue, ...due, ...confirmDetails];
       const lines = [
-        `Today (${timezone}): ${overdue.length} overdue, ${due.length} due today, ${confirmDetails.length} confirm details, ${pendingReviewCount} pending reviews.`,
+        `Today (${timezone}): ${summary.overdue} overdue, ${summary.due} due today, ${summary.confirmDetails} confirm details, ${pendingReviewCount} pending reviews.`,
         ...prioritized.slice(0, 5).map((t) => formatTaskLine(t, { timezone, minimal: true })),
         todayUrl ? `Dashboard: ${todayUrl}` : null,
       ].filter(Boolean);
@@ -197,6 +204,9 @@ export function createTelegramCommandHandler({ env, appOrigin = 'http://localhos
     }
 
     if (command === 'followups') {
+      const total = await tx.actionTask.count({
+        where: { userId, state: 'OPEN', type: { in: FOLLOWUP_TASK_TYPES } },
+      });
       const [tasks, gmail] = await Promise.all([
         tx.actionTask.findMany({
           where: { userId, state: 'OPEN', type: { in: FOLLOWUP_TASK_TYPES } },
@@ -211,7 +221,7 @@ export function createTelegramCommandHandler({ env, appOrigin = 'http://localhos
         return {
           disposition: 'COMMAND_FOLLOWUPS',
           replyText: [
-            `Open follow-ups/replies: ${tasks.length}.`,
+            `Open follow-ups/replies: ${total}.`,
             gmail.note,
             todayUrl ? `Open: ${todayUrl}` : null,
           ]
@@ -221,7 +231,7 @@ export function createTelegramCommandHandler({ env, appOrigin = 'http://localhos
       }
 
       const lines = [
-        `Follow-ups & Replies (${tasks.length}):`,
+        `Follow-ups & Replies (${total}; showing ${tasks.length}):`,
         ...(tasks.length
           ? tasks.map((t) => formatTaskLine(t, { timezone, minimal: true }))
           : ['No open follow-up tasks.']),
@@ -388,7 +398,8 @@ export function createTelegramCommandHandler({ env, appOrigin = 'http://localhos
       ) {
         return {
           disposition: 'COMMAND_SYNC_COOLDOWN',
-          replyText: 'Gmail sync was queued recently. Wait a few minutes before requesting another sync.',
+          replyText:
+            'Gmail sync was queued recently. Wait a few minutes before requesting another sync.',
         };
       }
 

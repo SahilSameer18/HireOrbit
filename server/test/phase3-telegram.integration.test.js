@@ -423,7 +423,8 @@ test(
     const pendingOutbox = await db.prisma.notificationOutbox.findMany({
       where: { userId: ownerA.user.id, taskId: createdTask.id, channel: 'TELEGRAM' },
     });
-    assert.equal(pendingOutbox.length, 1);
+    assert.equal(pendingOutbox.length, 2);
+    assert.equal(pendingOutbox.filter((row) => row.type.includes('_WARNING_')).length, 1);
 
     const tickNonce = `nonce-p33-${suffix}`;
     noncesUsed.push(tickNonce);

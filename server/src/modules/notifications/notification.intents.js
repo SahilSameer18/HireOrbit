@@ -1,12 +1,15 @@
 import {
   computeDailyBriefingSchedule,
+  computeTaskNotificationPlan,
   resolveGuardianPreferences,
 } from './guardian.policy.js';
+import { withOwnerTransaction } from '../../shared/transaction.js';
 
 const URGENT_TASK_TYPES = new Set([
   'INTERVIEW',
   'ASSESSMENT_DEADLINE',
   'OFFER_DECISION',
+  'OFFER_DEADLINE',
   'CONFIRM_DETAILS',
   'REPLY_REQUIRED',
 ]);
@@ -27,7 +30,7 @@ async function findActiveTelegramBinding(tx, userId) {
       userId,
       isActive: true,
       blockedAt: null,
-      connection: { status: { not: 'DISCONNECTED' } },
+      connection: { status: 'CONNECTED' },
     },
     select: {
       id: true,
@@ -61,13 +64,13 @@ async function createOutboxIfAbsent(tx, data) {
  * Queue IN_APP and (when actively paired) TELEGRAM intents atomically with a task generation.
  */
 export async function enqueueTaskNotifications(tx, task) {
-  if (!task?.remindAt) {
+  if (!task || task.state !== 'OPEN') {
     return;
   }
 
   const user = await tx.user.findUnique({
     where: { id: task.userId },
-    select: { settings: true },
+    select: { settings: true, timezone: true },
   });
   const prefs = resolveGuardianPreferences(user?.settings);
   const priority = deriveTaskNotificationPriority(task.type);
@@ -79,21 +82,23 @@ export async function enqueueTaskNotifications(tx, task) {
     privacyMode: prefs.telegramPrivacyMode,
   };
 
-  await createOutboxIfAbsent(tx, {
-    userId: task.userId,
-    taskId: task.id,
-    generation: task.generation,
-    priority,
-    type,
-    channel: 'IN_APP',
-    dedupKey: `task:${task.id}:${task.generation}`,
-    payload,
-    scheduledAt: task.remindAt,
-  });
+  if (task.remindAt) {
+    await createOutboxIfAbsent(tx, {
+      userId: task.userId,
+      taskId: task.id,
+      generation: task.generation,
+      priority,
+      type,
+      channel: 'IN_APP',
+      dedupKey: `task:${task.id}:${task.generation}`,
+      payload,
+      scheduledAt: task.remindAt,
+    });
+  }
 
   const binding = await findActiveTelegramBinding(tx, task.userId);
 
-  if (binding) {
+  if (binding && task.remindAt) {
     await createOutboxIfAbsent(tx, {
       userId: task.userId,
       taskId: task.id,
@@ -107,6 +112,44 @@ export async function enqueueTaskNotifications(tx, task) {
       payload,
       scheduledAt: task.remindAt,
     });
+  }
+
+  // Wire the policy's deadline warnings/nudges into durable intents; a primary explicit
+  // reminder replaces the initial alert, while snooze suppresses warnings before its chosen time.
+  if (
+    [
+      'INTERVIEW',
+      'ASSESSMENT_DEADLINE',
+      'OFFER_DEADLINE',
+      'OFFER_DECISION',
+      'REPLY_REQUIRED',
+      'CONFIRM_DETAILS',
+    ].includes(task.type)
+  ) {
+    const plan = computeTaskNotificationPlan({ task, prefs, timezone: user?.timezone });
+    for (const alert of plan.alerts) {
+      const secondary = alert.kind.includes('_WARNING_') || alert.kind.endsWith('_NUDGE');
+      if (task.remindAt && (!secondary || alert.scheduledAt <= task.remindAt)) {
+        continue;
+      }
+
+      for (const channel of ['IN_APP', ...(binding ? ['TELEGRAM'] : [])]) {
+        await createOutboxIfAbsent(tx, {
+          userId: task.userId,
+          taskId: task.id,
+          generation: task.generation,
+          ...(channel === 'TELEGRAM'
+            ? { bindingId: binding.id, bindingGeneration: binding.connection.generation }
+            : {}),
+          priority: alert.priority,
+          type: alert.kind,
+          channel,
+          payload,
+          dedupKey: `guardian:${task.id}:${task.generation}:${alert.kind}:${channel}`,
+          scheduledAt: alert.scheduledAt,
+        });
+      }
+    }
   }
 }
 
@@ -152,10 +195,39 @@ export async function enqueueReviewNotifications(
   }
 }
 
-/**
- * Cancel queued, failed, or expired-lease SENDING task outbox items without racing live senders.
- */
-export async function cancelPendingTaskNotifications(tx, userId, taskIds, { now = new Date() } = {}) {
+/** Queue one correction per recipient when a previously accepted task generation changes. */
+export async function enqueueTaskCorrection(tx, task) {
+  const accepted = await tx.notificationOutbox.findMany({
+    where: {
+      userId: task.userId,
+      taskId: task.id,
+      generation: task.generation - 1,
+      state: 'ACCEPTED',
+    },
+    distinct: ['channel', 'bindingId', 'bindingGeneration'],
+    select: { channel: true, bindingId: true, bindingGeneration: true },
+  });
+
+  for (const destination of accepted) {
+    await createOutboxIfAbsent(tx, {
+      userId: task.userId,
+      ...destination,
+      type: 'TASK_CORRECTION',
+      priority: deriveTaskNotificationPriority(task.type),
+      dedupKey: `correction:${task.id}:${task.generation}:${destination.channel}:${destination.bindingId || 'local'}:${destination.bindingGeneration || 0}`,
+      payload: { taskId: task.id, generation: task.generation, state: task.state },
+      scheduledAt: new Date(),
+    });
+  }
+}
+
+/** Cancel pending task intents without racing a live, unexpired sender. */
+export async function cancelPendingTaskNotifications(
+  tx,
+  userId,
+  taskIds,
+  { now = new Date() } = {},
+) {
   if (!taskIds?.length) {
     return;
   }
@@ -164,10 +236,7 @@ export async function cancelPendingTaskNotifications(tx, userId, taskIds, { now 
     where: {
       userId,
       taskId: { in: taskIds },
-      OR: [
-        { state: { in: ['QUEUED', 'FAILED'] } },
-        { state: 'SENDING', leaseUntil: { lte: now } },
-      ],
+      OR: [{ state: { in: ['QUEUED', 'FAILED'] } }, { state: 'SENDING', leaseUntil: { lte: now } }],
     },
     data: { state: 'CANCELLED', leaseUntil: null },
   });
@@ -261,7 +330,7 @@ export async function enqueueDailyBriefingNotifications(tx, { user, now = new Da
  * Reconcile today's opt-in daily briefings for scoped or opted-in owners during scheduler ticks.
  */
 export async function scheduleDailyBriefings(db, { userIds = null, now = new Date() } = {}) {
-  const scopeFilter = Array.isArray(userIds) && userIds.length > 0 ? { id: { in: userIds } } : {};
+  const scopeFilter = Array.isArray(userIds) ? { id: { in: userIds } } : {};
   const users = await db.prisma.user.findMany({
     where: scopeFilter,
     select: { id: true, timezone: true, settings: true },
@@ -277,7 +346,7 @@ export async function scheduleDailyBriefings(db, { userIds = null, now = new Dat
       continue;
     }
 
-    const res = await db.prisma.$transaction((tx) =>
+    const res = await withOwnerTransaction(db, user.id, (tx) =>
       enqueueDailyBriefingNotifications(tx, { user, now }),
     );
     dailyBriefingsQueued += res.enqueued;

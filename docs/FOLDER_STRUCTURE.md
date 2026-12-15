@@ -3,7 +3,7 @@
 Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
 Naming: **HireOrbit** | Shared package (when needed): `@hireorbit/contracts` | Tagline: *"You apply. HireOrbit tracks. You act when something needs attention."*
 
-**Current state:** Phase 1 and Phase 2 core are implemented locally; external verification gates remain open. Phase 3 is planned, with spike review started but live Telegram/hosting feasibility unverified. Entries marked with a future phase are proposed locations, not existing files or folders; `exists` marks implemented paths.
+**Current state:** Phase 1 and Phase 2 core are implemented locally; external verification gates remain open. Phase 3 backend subphases 3.1–3.4 are locally implemented; 3.5 UI and 3.6 final failure drills/live verification remain pending. Entries marked with a future phase are proposed locations, not existing files or folders; `exists` marks implemented paths.
 
 > **Rule:** Add folders only when their phase begins. Do not pre-create empty Phase 1+ module scaffolds during Phase 0.
 
@@ -340,4 +340,7 @@ HireOrbit/
 - `scripts/configure-telegram-webhook.mjs`: safe Bot API webhook registration/removal CLI.
 - `server/test/`: added `phase3-telegram.integration.test.js` and
   `phase3-telegram-workflows.integration.test.js`.
+- `server/test/phase3-audit.integration.test.js`: action rollback, capability arguments,
+  duplicate sends, durable reply fallback, complete summaries, Guardian enqueueing,
+  follow-up cadence, correction alerts and re-pair fencing regression coverage.
   Real Telegram pairing/webhooks/commands (`3.3–3.4`) and UI (`3.5`) remain pending.

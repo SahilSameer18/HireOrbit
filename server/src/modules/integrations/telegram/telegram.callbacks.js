@@ -41,7 +41,7 @@ export function computeBotActionExpiry({ now = new Date(), validUntil = null } =
     const targetDate = new Date(validUntil);
 
     if (Number.isFinite(targetDate.getTime()) && targetDate < maxExpiry) {
-      return targetDate > now ? targetDate : new Date(now.getTime() + 60 * 60 * 1000);
+      return targetDate;
     }
   }
 
@@ -86,9 +86,12 @@ export function isSimpleNonTerminalReview(reviewItem) {
   }
 
   if (
-    ['INTERVIEW_INVITED', 'INTERVIEW_RESCHEDULED', 'ASSESSMENT_REQUESTED', 'SCREENING_REQUESTED'].includes(
-      proposed.kind,
-    ) &&
+    [
+      'INTERVIEW_INVITED',
+      'INTERVIEW_RESCHEDULED',
+      'ASSESSMENT_REQUESTED',
+      'SCREENING_REQUESTED',
+    ].includes(proposed.kind) &&
     !proposed.timing?.confirmed
   ) {
     return false;
@@ -116,7 +119,8 @@ export async function mintBotActionCapability(
   },
 ) {
   const token = generateOpaqueToken(18);
-  const tokenHash = hashToken(token);
+  // Bind the duration to the capability without storing its plaintext token.
+  const tokenHash = hashToken(arg ? `${token}:${arg}` : token);
   const expiresAt = computeBotActionExpiry({ now, validUntil });
 
   await tx.botAction.create({
@@ -132,7 +136,9 @@ export async function mintBotActionCapability(
     },
   });
 
-  return arg ? `${TELEGRAM_CALLBACK_PREFIX}:${token}:${arg}` : `${TELEGRAM_CALLBACK_PREFIX}:${token}`;
+  return arg
+    ? `${TELEGRAM_CALLBACK_PREFIX}:${token}:${arg}`
+    : `${TELEGRAM_CALLBACK_PREFIX}:${token}`;
 }
 
 /**
@@ -155,7 +161,7 @@ export async function buildTaskQuickActionKeyboard(
   const validUntil = task.dueAt ? new Date(task.dueAt.getTime() + 24 * 3600_000) : null;
   const rows = [];
 
-  if (['COLD_FOLLOWUP', 'PORTAL_CHECKIN', 'POST_INTERVIEW_FOLLOWUP', 'REPLY_REQUIRED'].includes(task.type)) {
+  if (['COLD_FOLLOWUP', 'POST_INTERVIEW_FOLLOWUP', 'REPLY_REQUIRED'].includes(task.type)) {
     const [markSentData, snoozeDayData, skipData] = await Promise.all([
       mintBotActionCapability(tx, {
         userId,
@@ -242,10 +248,7 @@ export async function buildReviewQuickActionKeyboard(
 ) {
   const httpsButton = buildSafeDashboardButton(appOrigin, '/review', 'Review in HireOrbit');
 
-  if (
-    prefs?.telegramPrivacyMode !== 'MINIMAL_DETAILS' ||
-    !isSimpleNonTerminalReview(reviewItem)
-  ) {
+  if (prefs?.telegramPrivacyMode !== 'MINIMAL_DETAILS' || !isSimpleNonTerminalReview(reviewItem)) {
     return httpsButton ? { inline_keyboard: [[httpsButton]] } : null;
   }
 
@@ -342,7 +345,10 @@ export function createTelegramCallbackHandler({
   }
 
   /** Execute one validated callback capability inside the caller's PostgreSQL transaction. */
-  return async function handleCallback(tx, { userId, binding, callback, chatId, now = new Date() }) {
+  return async function handleCallback(
+    tx,
+    { userId, binding, callback, chatId, now = new Date() },
+  ) {
     const parsed = parseCallbackCapability(callback.data);
     const rateKey = `${binding.id}`;
     const nowMs = now.getTime();
@@ -363,7 +369,7 @@ export function createTelegramCallbackHandler({
       };
     }
 
-    const tokenHash = hashToken(parsed.token);
+    const tokenHash = hashToken(parsed.arg ? `${parsed.token}:${parsed.arg}` : parsed.token);
     const rows = await tx.$queryRaw`
       SELECT
         "id", "userId", "bindingId", "bindingGeneration", "actionType",
@@ -427,6 +433,9 @@ export function createTelegramCallbackHandler({
     let outcomeVersion = action.expectedVersion;
     let clearButtons = true;
 
+    // A rejected multi-step action must not commit earlier task or capture writes.
+    await tx.$executeRawUnsafe('SAVEPOINT telegram_domain_action');
+
     try {
       if (action.actionType === 'MARK_TASK_DONE' || action.actionType === 'SKIP_TASK') {
         const res = await taskService.actWithTx(tx, {
@@ -458,13 +467,32 @@ export function createTelegramCallbackHandler({
         const task = await tx.actionTask.findFirst({
           where: { id: action.targetId, userId },
           include: {
-            application: { select: { id: true, company: true, roleTitle: true, stage: true, archivedAt: true, version: true } },
+            application: {
+              select: {
+                id: true,
+                company: true,
+                roleTitle: true,
+                stage: true,
+                archivedAt: true,
+                version: true,
+              },
+            },
             contact: { select: { noFollowUp: true } },
           },
         });
 
         if (!task) {
           throw new NotFoundError('Target task not found');
+        }
+
+        if (
+          task.state !== 'OPEN' ||
+          task.generation !== action.expectedVersion ||
+          !['COLD_FOLLOWUP', 'POST_INTERVIEW_FOLLOWUP', 'REPLY_REQUIRED'].includes(task.type)
+        ) {
+          throw new ConflictError(
+            'Follow-up task has changed or does not represent an outbound reply',
+          );
         }
 
         if (
@@ -509,7 +537,10 @@ export function createTelegramCallbackHandler({
 
         outcomeCode = 'MARK_SENT';
         outcomeVersion = taskResult.task.generation;
-      } else if (action.actionType === 'CONFIRM_CAPTURE' || action.actionType === 'IGNORE_CAPTURE') {
+      } else if (
+        action.actionType === 'CONFIRM_CAPTURE' ||
+        action.actionType === 'IGNORE_CAPTURE'
+      ) {
         const review = await tx.reviewItem.findFirst({
           where: { id: action.targetId, userId },
           include: { captureEvent: true },
@@ -521,7 +552,9 @@ export function createTelegramCallbackHandler({
 
         if (!isSimpleNonTerminalReview(review)) {
           throw Object.assign(
-            new ConflictError('Complex or terminal reviews require the authenticated web dashboard'),
+            new ConflictError(
+              'Complex or terminal reviews require the authenticated web dashboard',
+            ),
             { code: 'TERMINAL_BLOCKED' },
           );
         }
@@ -562,7 +595,9 @@ export function createTelegramCallbackHandler({
             id: review.id,
             resolution: {
               decision: appId ? 'ATTACH' : 'CREATE',
-              ...(appId ? { applicationId: appId, expectedApplicationVersion: expectedAppVersion } : {}),
+              ...(appId
+                ? { applicationId: appId, expectedApplicationVersion: expectedAppVersion }
+                : {}),
               expectedVersion: action.expectedVersion,
             },
             now,
@@ -573,7 +608,12 @@ export function createTelegramCallbackHandler({
       } else {
         throw new ConflictError('Unsupported bot action type');
       }
+
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT telegram_domain_action');
     } catch (err) {
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT telegram_domain_action');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT telegram_domain_action');
+
       if (err instanceof AppError) {
         // SENDING dispatch conflicts stay unconsumed so the user can retry after outbox settles.
         if (err.message?.includes('being dispatched')) {

@@ -4,13 +4,13 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 & Phase 2 core implemented; Phase 2 local audit corrections are verified; external release gates remain open — Phase 1 manual workspace and Phase 2 Gmail OAuth, fenced sync, deterministic recognition rules, multi-role conversation bridge, open requests/rules APIs, holdout scoring, and Phase 2 client UI are verified locally against Neon PostgreSQL and mocked Google endpoints (`GMAIL_ENABLED=false` by default). Live external Google OAuth/Pub/Sub round-trips, deployed external cron triggers, notification delivery (`Phase 3`), and browser extension capture (`Phase 4`) remain next.
+**Status:** Phase 1 & Phase 2 core implemented (open live Google/deployed cron gates); Phase 3 Subphases 3.1 & 3.2 implemented and verified locally against Neon PostgreSQL (`107` backend tests with fake Telegram transport). Telegram pairing/webhooks/commands (`3.3–3.4`), Phase 3 UI (`3.5`), hosted closed-browser checks (`3.6`), and browser extension capture (`Phase 4`) remain next.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
 - Phase 1 plan (6 subphases): [docs/phases/PHASE_1_PLAN.md](docs/phases/PHASE_1_PLAN.md)
 - Phase 2 plan and open verification gates: [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
-- Phase 3 plan (6 subphases, planned): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
+- Phase 3 plan (6 subphases; 3.1–3.2 implemented, 3.3–3.6 next): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
 - Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
 - Target folder structure: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
 - Phase 0 spikes: [spikes/README.md](spikes/README.md)
@@ -32,7 +32,7 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 99 backend tests passed against configured PostgreSQL with zero skips; 11 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, six Gmail spike tests, and Prisma schema/migration checks passed. Route rendering was verified with real synthetic-account API responses. Final interactive browser verification was blocked by the browser runtime; live Google and deployed cron execution remain unverified.
+- Current verification: 107 backend tests passed against configured PostgreSQL with zero skips; 11 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, 15 Gmail + Telegram spike tests, and Prisma schema/migration (`4` migrations) checks passed. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
 - Telegram feasibility spike: see [commands and verification limits](spikes/README.md#telegram-commands-repository-root). Runs separately with application Telegram disabled; production delivery remains planned.
 
@@ -263,3 +263,12 @@ node --env-file=server/.env scripts/run-sync-tick.mjs --local
 This is an explicit local tick, not independent hosted capture. Deployment requires a hosted HTTPS backend and a Cloudflare account. Deploy with `npx wrangler deploy --config scheduler/wrangler.jsonc`, then configure Worker secrets `API_ORIGIN` (the backend origin) and `SCHEDULER_SECRET` (matching the backend) with `npx wrangler secret put <NAME> --config scheduler/wrangler.jsonc`. Never commit these values. Verify scheduled capture and catch-up with the browser closed before closing the Phase 2 gate.
 
 Request deadlines can be confirmed with **Set deadline** on Today or application detail. `PATCH /api/v1/requests/:id/timing` requires `{ expectedVersion, timing }`; timing must include `confirmed: true`, an IANA `timezone`, and either `dueAt` or `dueDate`. This changes the existing task without resolving the request.
+
+## Notifications & Guardian Policies (Subphases 3.1–3.2)
+
+- Reminder & Telegram preferences live on `PATCH /api/v1/me/preferences` (`quietHoursStart`/`End`, `allowUrgentDuringQuietHours`, `dailyBriefingEnabled`/`Time`, `telegramPrivacyMode`, and bounded follow-up/check-in/nudge cadences), preserving defaults cleanly for existing users.
+- Protected ticks (`POST /api/v1/internal/jobs/tick`) drain due notifications first inside a reserved slice (`MAX_NOTIFICATIONS_PER_TICK`, default `25`) ahead of Gmail maintenance/backfill and persist backlog/dispatch counters on `SchedulerHeartbeat`.
+- Endpoints:
+  - `GET /api/v1/notifications` — cursor-paginated owner-scoped notification feed (`channel`, `state`, `unreadOnly`).
+  - `POST /api/v1/notifications/:id/read` — CSRF/owner-checked read acknowledgment.
+  - `GET /api/v1/coverage` — includes `notificationBacklog` (`queuedCount`, `failedCount`, `deadLetterCount`, `oldestPendingAgeSec`) and `TELEGRAM` binding health (`DISABLED` when `TELEGRAM_ENABLED=false`, `DEGRADED` on permanent block/gap).

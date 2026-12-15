@@ -35,6 +35,10 @@ import { createCoverageRouter } from './modules/coverage/coverage.routes.js';
 import { createTaskService } from './modules/tasks/task-management.service.js';
 import { createTaskController } from './modules/tasks/task.controller.js';
 import { createTaskRouter } from './modules/tasks/task.routes.js';
+import { createNotificationService } from './modules/notifications/notification.service.js';
+import { createNotificationDispatcher } from './modules/notifications/notification.dispatcher.js';
+import { createNotificationController } from './modules/notifications/notification.controller.js';
+import { createNotificationRouter } from './modules/notifications/notification.routes.js';
 import { createConversationService } from './modules/conversations/conversation.service.js';
 import { createConversationController } from './modules/conversations/conversation.controller.js';
 import { createConversationRouter } from './modules/conversations/conversation.routes.js';
@@ -77,6 +81,7 @@ export function createApp({
   logger,
   db = null,
   gmailClient = null,
+  telegramTransport = null,
   verifyPubsubToken = null,
   gmailMessageConsumer = undefined,
   getSchedulerUserIds = null,
@@ -150,6 +155,13 @@ export function createApp({
     const contactService = createContactService({ db });
     const coverageService = createCoverageService({ db, env });
     const taskService = createTaskService({ db, coverageService });
+    const notificationService = createNotificationService({ db });
+    const notificationDispatcher = createNotificationDispatcher({
+      db,
+      env,
+      telegramTransport,
+      logger,
+    });
     const recognitionService = createRecognitionService({ db });
     const conversationService = createConversationService({ db, captureService });
     const authLimiter = createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 20);
@@ -210,6 +222,7 @@ export function createApp({
       db,
       env,
       jobService,
+      notificationDispatcher,
       handlers: jobHandlers,
       preTickHooks,
       getScopeUserIds: getSchedulerUserIds,
@@ -276,6 +289,14 @@ export function createApp({
       createTaskRouter({
         ...guards,
         controller: createTaskController({ taskService }),
+      }),
+    );
+
+    app.use(
+      '/api/v1',
+      createNotificationRouter({
+        ...guards,
+        controller: createNotificationController({ notificationService }),
       }),
     );
 

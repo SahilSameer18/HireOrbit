@@ -1,28 +1,17 @@
-import { ConflictError, NotFoundError } from '../../utils/errors.js';
+import { ConflictError } from '../../utils/errors.js';
+import {
+  cancelPendingTaskNotifications,
+  enqueueTaskNotifications,
+} from '../notifications/notification.intents.js';
 
 /** Expose a calendar deadline as a date string, never as an invented midnight UTC instant. */
 export function publicTask(task) {
   return { ...task, dueDate: task.dueDate?.toISOString().slice(0, 10) || null };
 }
 
-/** Queue one explicit reminder generation; delivery channels and dispatch remain Phase 3. */
+/** Queue one explicit reminder generation across IN_APP and active paired Telegram channels. */
 export async function queueTaskReminder(tx, task) {
-  if (!task.remindAt) {
-    return;
-  }
-
-  await tx.notificationOutbox.create({
-    data: {
-      userId: task.userId,
-      taskId: task.id,
-      generation: task.generation,
-      type: 'TASK_REMINDER',
-      channel: 'IN_APP',
-      dedupKey: `task:${task.id}:${task.generation}`,
-      payload: { applicationId: task.applicationId, taskId: task.id },
-      scheduledAt: task.remindAt,
-    },
-  });
+  await enqueueTaskNotifications(tx, task);
 }
 
 /** Keep an undo-safe task snapshot without copying notification payloads or private source content. */
@@ -48,10 +37,15 @@ export function snapshotTask(task) {
   };
 }
 
-/** Prevent cancellation/undo from racing a notification already being dispatched. */
-export async function assertNotSending(tx, userId, taskIds) {
+/** Prevent cancellation/undo from racing an active unexpired notification dispatch. */
+export async function assertNotSending(tx, userId, taskIds, { now = new Date() } = {}) {
   const sending = await tx.notificationOutbox.findFirst({
-    where: { userId, taskId: { in: taskIds }, state: 'SENDING' },
+    where: {
+      userId,
+      taskId: { in: taskIds },
+      state: 'SENDING',
+      OR: [{ leaseUntil: null }, { leaseUntil: { gt: now } }],
+    },
     select: { id: true },
   });
 
@@ -60,7 +54,7 @@ export async function assertNotSending(tx, userId, taskIds) {
   }
 }
 
-/** Invalidate an open task and cancel only notifications which have not been sent. */
+/** Invalidate an open task and cancel pending or expired-lease notifications. */
 export async function cancelTask(tx, userId, task) {
   await assertNotSending(tx, userId, [task.id]);
 
@@ -69,10 +63,7 @@ export async function cancelTask(tx, userId, task) {
     data: { state: 'CANCELLED', generation: { increment: 1 } },
   });
 
-  await tx.notificationOutbox.updateMany({
-    where: { userId, taskId: task.id, state: { in: ['QUEUED', 'FAILED'] } },
-    data: { state: 'CANCELLED' },
-  });
+  await cancelPendingTaskNotifications(tx, userId, [task.id]);
 
   if (task.conversationRequestId) {
     await tx.conversationRequest.updateMany({

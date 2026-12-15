@@ -5,7 +5,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 **Goal:** Deliver reliable, quiet-hours-aware reminders, daily briefings, and safe interactive quick actions via Telegram + in-app notification history while reusing Phase 2's durable job runner—and preserving full local workspace operation when `TELEGRAM_ENABLED=false`.  
 **Estimated effort:** 5–7 focused blocks (completes the earliest useful personal remote-alert vertical slice: capture → Guardian → phone alert).  
-**Status:** Planned — Not started. Reviewed against the master plan and current Phase 2 code on 2026-12-15. These are implementation tasks, not claims that Telegram or hosted delivery already works.
+**Status:** In progress — Subphases 3.1 & 3.2 implemented and verified locally against Neon PostgreSQL with a fake Telegram transport on 2026-12-15; Telegram pairing/webhooks/commands (`3.3–3.4`), Phase 3 UI (`3.5`), and hosted cold-start/closed-browser verification (`3.6`) remain next.
 
 **Execution boundary:** Exactly six subphases, 3.1–3.6. Define an injectable transport contract in 3.1, test 3.2 against a fake transport, and wire the real Telegram client in 3.3; this ordering does not imply live delivery before pairing exists. Reuse the existing `jobs/` runner, `scheduler/` trigger, `NotificationOutbox`, and `BotAction` schema foundations rather than building a second queue or workflow builder.
 
@@ -19,7 +19,7 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 
 ---
 
-## Subphase 3.1 — Telegram & Hosting Feasibility Gate, Schema Extensions & Guardian Policy
+## Subphase 3.1 — Telegram & Hosting Feasibility Gate, Schema Extensions & Guardian Policy *(Core 3.1 Verified 2026-12-15; Hosted Checks Deferred)*
 
 **Scope:** Verify zero-cost Telegram Bot API + hosted scheduling constraints up front, add minimal Telegram binding & read-tracking schema, and formalize pure Guardian notification rules.
 
@@ -50,14 +50,14 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - Extend the existing strict preferences schema/default resolver using `quietHoursStart`, `quietHoursEnd`, `allowUrgentDuringQuietHours` (false), `dailyBriefingEnabled` (false), `dailyBriefingTime` (08:00), `telegramPrivacyMode` (GENERIC), and bounded cadence settings: `followUpInitialDays` (5), `followUpRepeatDays` (6), `maxUnansweredFollowUps` (2, upper cap two), `portalCheckinDays` (7), `postInterviewBusinessDays` (3), `replyNudgeHours` (24). Validate timezone/HH:mm/ranges server-side and preserve defaults for existing users. Equal quiet-hour endpoints mean disabled quiet hours. Re-evaluate future work after timezone/preference changes.
    - Define the transport interface and safe acceptance/error result shape here; no new SDK is required when existing injectable fetch suffices.
 
-### Deliverable & Exit Check
-- [ ] Feasibility notes (Bot API behavior, cold-start timings, watchdog yes/defer decision) recorded in `docs/DEVLOG.md`.
-- [ ] Migration `phase3_notifications_telegram` applied cleanly to Neon; `account.export` and `account.delete` integration tests include Telegram bindings cleanly.
-- [ ] Pure unit tests verify quiet hours across DST/timezone boundaries, business-day follow-up calculations, overdue vs. expired deadline suppression, and stale application derivation.
+### Deliverable & Exit Check *(2026-12-15)*
+- [ ] Feasibility notes (Bot API behavior, cold-start timings, watchdog yes/defer decision) recorded in `docs/DEVLOG.md`. *(Replacement bot token verified and leftover webhook confirmed absent via live `check-telegram.mjs check`; hosted Render/Cloudflare cold-start timings and public HTTPS webhook remain deferred pending deployment.)*
+- [x] Migration `phase3_notifications_telegram` applied cleanly to Neon; `account.export` and `account.delete` integration tests include Telegram bindings cleanly.
+- [x] Pure unit tests verify quiet hours across DST/timezone boundaries, business-day follow-up calculations, overdue vs. expired deadline suppression, and stale application derivation.
 
 ---
 
-## Subphase 3.2 — Durable Notification Outbox Dispatcher & In-App History APIs
+## Subphase 3.2 — Durable Notification Outbox Dispatcher & In-App History APIs *(Completed — 2026-12-15)*
 
 **Scope:** Execute pending `NotificationOutbox` rows safely on top of Phase 2's durable job runner and expose owner-scoped in-app alert history.
 
@@ -80,10 +80,10 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
    - `POST /api/v1/notifications/:id/read`: owner + CSRF check marking an alert read atomically.
    - Extend `GET /api/v1/coverage` to include `TELEGRAM` source capability/health, oldest urgent outbox age, and degraded/unpaired reasons honestly.
 
-### Deliverable & Exit Check
-- [ ] PostgreSQL tests prove stale `taskGeneration` prevents sending if a task was marked `DONE`, `CANCELLED`, or `INTERVIEW_RESCHEDULED` between queue creation and dispatch.
-- [ ] Tests verify `429 retry_after` backoff, permanent `403` bot-block auto-revocation + `CoverageGap` creation, quiet-hours deferral, and duplicate semantic `dedupKey` prevention.
-- [ ] `GET /api/v1/notifications`, `POST /api/v1/notifications/:id/read`, and `GET /api/v1/coverage` enforce owner isolation, bounded cursors, and CSRF.
+### Deliverable & Exit Check *(Verified 2026-12-15 with Fake Telegram Transport)*
+- [x] PostgreSQL tests prove stale `taskGeneration` prevents sending if a task was marked `DONE`, `CANCELLED`, or `INTERVIEW_RESCHEDULED` between queue creation and dispatch.
+- [x] Tests verify `429 retry_after` backoff, permanent `403` bot-block auto-revocation + `CoverageGap` creation, quiet-hours deferral, and duplicate semantic `dedupKey` prevention.
+- [x] `GET /api/v1/notifications`, `POST /api/v1/notifications/:id/read`, and `GET /api/v1/coverage` enforce owner isolation, bounded cursors, and CSRF.
 
 ---
 

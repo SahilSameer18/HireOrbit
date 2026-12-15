@@ -3,6 +3,7 @@ import { withOwnerTransaction } from '../../shared/transaction.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../utils/errors.js';
 import { snoozesPastDue, taskBucket } from './task.policy.js';
 import { assertNotSending, publicTask, queueTaskReminder, snapshotTask } from './task.service.js';
+import { cancelPendingTaskNotifications } from '../notifications/notification.intents.js';
 
 /** Build task reads and user actions around generation-fenced, owner-serialized mutations. */
 export function createTaskService({ db, coverageService }) {
@@ -113,11 +114,8 @@ export function createTaskService({ db, coverageService }) {
         throw new ValidationError('Snooze time must be in the future');
       }
 
-      await assertNotSending(tx, userId, [task.id]);
-      await tx.notificationOutbox.updateMany({
-        where: { userId, taskId: id, state: { in: ['QUEUED', 'FAILED'] } },
-        data: { state: 'CANCELLED' },
-      });
+      await assertNotSending(tx, userId, [task.id], { now });
+      await cancelPendingTaskNotifications(tx, userId, [task.id], { now });
 
       const updates = { generation: { increment: 1 } };
 

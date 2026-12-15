@@ -106,6 +106,20 @@ export function createAccountService({ db, revokeProviderTokens = null }) {
           updatedAt: true,
         },
       });
+      // Export Telegram binding lifecycle metadata without exposing pairing capability hashes or external chat tokens.
+      data.telegramBinding = await tx.telegramBinding.findMany({
+        where: { userId },
+        select: {
+          id: true,
+          connectionId: true,
+          userId: true,
+          isActive: true,
+          pairedAt: true,
+          blockedAt: true,
+          createdAt: true,
+          updatedAt: true,
+        },
+      });
       data.session = await tx.session.findMany({
         where: { userId },
         select: { id: true, createdAt: true, expiresAt: true, revokedAt: true },
@@ -143,12 +157,17 @@ export function createAccountService({ db, revokeProviderTokens = null }) {
         throw new UnauthorizedError();
       }
 
+      const now = new Date();
       const sending = await tx.notificationOutbox.findFirst({
-        where: { userId, state: 'SENDING' },
+        where: {
+          userId,
+          state: 'SENDING',
+          OR: [{ leaseUntil: null }, { leaseUntil: { gt: now } }],
+        },
         select: { id: true },
       });
       const running = await tx.job.findFirst({
-        where: { userId, state: 'LEASED', leaseUntil: { gt: new Date() } },
+        where: { userId, state: 'LEASED', leaseUntil: { gt: now } },
         select: { id: true },
       });
 
@@ -170,6 +189,10 @@ export function createAccountService({ db, revokeProviderTokens = null }) {
       await tx.gmailConnection.updateMany({
         where: { userId },
         data: { syncGeneration: { increment: 1 } },
+      });
+      await tx.telegramBinding.updateMany({
+        where: { userId, isActive: true },
+        data: { isActive: false },
       });
       await tx.integrationConnection.updateMany({
         where: { userId },

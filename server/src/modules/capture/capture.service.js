@@ -6,6 +6,7 @@ import { applyCapture, lifecycleEvent, prepareIdentity } from '../applications/a
 import { reduceApplication } from '../lifecycle/lifecycle.reducer.js';
 import { createMatchingService } from '../matching/matching.service.js';
 import { inspectCandidate } from '../matching/matching.policy.js';
+import { enqueueReviewNotifications } from '../notifications/notification.intents.js';
 import { captureEnvelopeSchema, internalCaptureEnvelopeSchema } from './capture.validation.js';
 
 const TRUSTED_AUTOMATED_EVIDENCE = new Set(['SUPPORTED_CONFIRMATION', 'KNOWN_THREAD', 'RULE_EXTRACTED']);
@@ -262,16 +263,7 @@ export function createCaptureService({ db }) {
       });
 
       if (urgent) {
-        await tx.notificationOutbox.create({
-          data: {
-            userId,
-            type: 'REVIEW_REQUIRED',
-            channel: 'IN_APP',
-            dedupKey: `review:${review.id}`,
-            payload: { reviewId: review.id },
-            scheduledAt: now,
-          },
-        });
+        await enqueueReviewNotifications(tx, { ...review, userId }, { now });
       }
 
       await tx.captureEvent.update({ where: { id: capture.id }, data: { state: 'NEEDS_REVIEW' } });

@@ -9,6 +9,10 @@ import {
   ValidationError,
 } from '../../utils/errors.js';
 import { isValidTimeZone } from '../../utils/timezone.js';
+import {
+  DEFAULT_GUARDIAN_PREFERENCES,
+  resolveGuardianPreferences,
+} from '../notifications/guardian.policy.js';
 import { normalizeEmail } from './auth.utils.js';
 
 const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
@@ -25,7 +29,7 @@ export function toPublicUser(user) {
     id: user.id,
     email: user.email,
     timezone: user.timezone,
-    settings: user.settings,
+    settings: resolveGuardianPreferences(user.settings),
     createdAt: user.createdAt,
   };
 }
@@ -124,12 +128,7 @@ export function createAuthService({ db }) {
           email: normalizedEmail,
           passwordHash,
           timezone,
-          settings: {
-            quietHoursStart: '22:00',
-            quietHoursEnd: '08:00',
-            dailyBriefingEnabled: false,
-            telegramPrivacyMode: 'GENERIC',
-          },
+          settings: { ...DEFAULT_GUARDIAN_PREFERENCES },
         },
       });
 
@@ -202,7 +201,7 @@ export function createAuthService({ db }) {
       throw new NotFoundError('Account not found');
     }
 
-    return user;
+    return toPublicUser(user);
   }
 
   /** Merge owner preferences under a row lock so simultaneous edits do not overwrite each other. */
@@ -225,11 +224,9 @@ export function createAuthService({ db }) {
         throw new NotFoundError('Account not found');
       }
 
-      // A partial settings change must retain preferences omitted by the caller.
-      const mergedSettings =
-        settings && typeof current.settings === 'object' && current.settings !== null
-          ? { ...current.settings, ...settings }
-          : settings ?? current.settings;
+      // Preserve defaults for legacy users and keep omitted settings keys untouched.
+      const baseSettings = resolveGuardianPreferences(current.settings);
+      const mergedSettings = settings ? { ...baseSettings, ...settings } : baseSettings;
 
       const updated = await tx.user.update({
         where: { id: userId },
@@ -246,7 +243,7 @@ export function createAuthService({ db }) {
         },
       });
 
-      return updated;
+      return toPublicUser(updated);
     });
   }
 

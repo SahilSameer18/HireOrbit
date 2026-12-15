@@ -67,6 +67,7 @@ const envSchema = z
     AI_ENABLED: booleanFlag(false),
     MAX_JOBS_PER_TICK: z.coerce.number().int().min(1).max(100).default(10),
     MAX_SYNC_MESSAGES_PER_RUN: z.coerce.number().int().min(1).max(500).default(100),
+    MAX_NOTIFICATIONS_PER_TICK: z.coerce.number().int().min(1).max(200).default(25),
   })
   .superRefine((cfg, ctx) => {
     if (cfg.TOKEN_ENCRYPTION_KEY) {

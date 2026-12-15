@@ -115,9 +115,86 @@ export function describeGmailSource(
   };
 }
 
+/** Derive truthful Telegram source capability and delivery health from owner binding/gap/heartbeat. */
+export function describeTelegramSource(
+  connection,
+  { telegramEnabled, schedulerEnabled = true, heartbeat = null, hasGaps = false, now },
+) {
+  if (!telegramEnabled) {
+    return {
+      capability: 'DISABLED',
+      health: 'DISCONNECTED',
+      lastSuccessfulSyncAt: null,
+      reason: 'Telegram adapter is disabled',
+    };
+  }
+
+  if (!connection || connection.status === 'DISCONNECTED') {
+    return {
+      capability: 'DISABLED',
+      health: 'DISCONNECTED',
+      lastSuccessfulSyncAt: connection?.lastSuccessAt || null,
+      reason: 'No Telegram chat is paired',
+    };
+  }
+
+  if (
+    connection.telegramBinding?.blockedAt ||
+    ['REVOKED', 'ERROR', 'EXPIRED'].includes(connection.status)
+  ) {
+    return {
+      capability: 'ASSISTED',
+      health: 'DEGRADED',
+      lastSuccessfulSyncAt: connection.lastSuccessAt || null,
+      reason: connection.lastErrorCode || 'Telegram delivery blocked or revoked; re-pair required',
+    };
+  }
+
+  if (!connection.telegramBinding?.isActive) {
+    return {
+      capability: 'DISABLED',
+      health: 'DISCONNECTED',
+      lastSuccessfulSyncAt: connection.lastSuccessAt || null,
+      reason: 'No Telegram chat is paired',
+    };
+  }
+
+  if (hasGaps) {
+    return {
+      capability: 'ASSISTED',
+      health: 'DEGRADED',
+      lastSuccessfulSyncAt: connection.lastSuccessAt || null,
+      reason: 'Telegram has an unresolved delivery gap',
+    };
+  }
+
+  if (
+    !schedulerEnabled ||
+    !heartbeat?.lastTickAt ||
+    now.getTime() - heartbeat.lastTickAt.getTime() > HEARTBEAT_STALE_AFTER_MS
+  ) {
+    return {
+      capability: 'ASSISTED',
+      health: 'STALE',
+      lastSuccessfulSyncAt: connection.lastSuccessAt || null,
+      reason: schedulerEnabled
+        ? 'Background runner heartbeat is missing or overdue'
+        : 'Background runner is disabled; remote Telegram delivery is paused',
+    };
+  }
+
+  return {
+    capability: 'ASSISTED',
+    health: 'HEALTHY',
+    lastSuccessfulSyncAt: connection.lastSuccessAt || null,
+    reason: 'Telegram paired',
+  };
+}
+
 /** Report implemented capture capability separately from source health and historical capture counts. */
 export function createCoverageService({ db, env = null }) {
   const gmailEnabled = Boolean(env?.GMAIL_ENABLED);
+  const telegramEnabled = Boolean(env?.TELEGRAM_ENABLED);
 
   /** Read this owner's gaps, connection health, and capture timestamps without confusing flags with coverage. */
   async function get({ userId }, tx = db.prisma) {
@@ -155,6 +232,32 @@ export function createCoverageService({ db, env = null }) {
       },
     });
     const heartbeat = await tx.schedulerHeartbeat.findUnique({ where: { key: 'primary' } });
+    const telegramConnection = await tx.integrationConnection.findFirst({
+      where: { userId, kind: 'TELEGRAM' },
+      orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+      select: {
+        status: true,
+        lastSuccessAt: true,
+        lastErrorCode: true,
+        telegramBinding: { select: { id: true, isActive: true, blockedAt: true } },
+      },
+    });
+    const [queuedCount, failedCount, deadLetterCount, oldestPendingNotification] = await Promise.all([
+      tx.notificationOutbox.count({ where: { userId, state: 'QUEUED' } }),
+      tx.notificationOutbox.count({ where: { userId, state: 'FAILED' } }),
+      tx.notificationOutbox.count({ where: { userId, state: 'DEAD_LETTER' } }),
+      tx.notificationOutbox.findFirst({
+        where: {
+          userId,
+          OR: [
+            { state: 'QUEUED', scheduledAt: { lte: now } },
+            { state: 'FAILED', nextAttemptAt: { lte: now } },
+          ],
+        },
+        orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
+        select: { scheduledAt: true },
+      }),
+    ]);
     const failedJob = await tx.job.findFirst({
       where: { userId, type: 'GMAIL_SYNC', state: { in: ['FAILED', 'DEAD_LETTER'] } },
       select: { id: true },
@@ -218,6 +321,18 @@ export function createCoverageService({ db, env = null }) {
         health = summary.health;
         lastSuccessfulSyncAt = summary.lastSuccessfulSyncAt;
         reason = summary.reason;
+      } else if (source === 'TELEGRAM') {
+        const tgSummary = describeTelegramSource(telegramConnection, {
+          telegramEnabled,
+          schedulerEnabled: Boolean(env?.SCHEDULER_ENABLED),
+          heartbeat,
+          hasGaps: gaps.some((gap) => gap.sourceKey === 'TELEGRAM'),
+          now,
+        });
+        capability = tgSummary.capability;
+        health = tgSummary.health;
+        lastSuccessfulSyncAt = tgSummary.lastSuccessfulSyncAt;
+        reason = tgSummary.reason;
       } else if (plannedAdapter) {
         capability = 'DISABLED';
         health = 'DISCONNECTED';
@@ -233,7 +348,25 @@ export function createCoverageService({ db, env = null }) {
       });
     }
 
-    return { sources, gaps };
+    return {
+      sources,
+      gaps,
+      notificationBacklog: {
+        queuedCount,
+        failedCount,
+        deadLetterCount,
+        oldestPendingAgeSec: oldestPendingNotification
+          ? Math.max(
+              0,
+              Math.floor((now.getTime() - oldestPendingNotification.scheduledAt.getTime()) / 1000),
+            )
+          : null,
+        lastHeartbeatAt: heartbeat?.lastTickAt || null,
+        lastSuccessAt: heartbeat?.lastSuccessAt || null,
+        notificationsSentLastTick: heartbeat?.notificationsSent ?? 0,
+        notificationsFailedLastTick: heartbeat?.notificationsFailed ?? 0,
+      },
+    };
   }
 
   return { get };

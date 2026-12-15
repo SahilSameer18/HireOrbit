@@ -4,6 +4,7 @@ import { withOwnerTransaction } from '../../shared/transaction.js';
 import { ConflictError, DomainError, NotFoundError } from '../../utils/errors.js';
 import { setReceiptState } from '../capture/capture.service.js';
 import { cancelTask, createTask, snapshotTask } from '../tasks/task.service.js';
+import { enqueueReviewNotifications } from '../notifications/notification.intents.js';
 import { restoreConversationChanges } from '../conversations/conversation-audit.service.js';
 
 /** Restore only application fields recorded by the capture writer, never arbitrary audit JSON keys. */
@@ -150,16 +151,11 @@ export function createAuditService({ db }) {
         await setReceiptState(tx, userId, capture.normalizedFields.envelope, 'NEEDS_REVIEW');
 
         if (review.priority === 'URGENT') {
-          await tx.notificationOutbox.create({
-            data: {
-              userId,
-              channel: 'IN_APP',
-              type: 'REVIEW_REQUIRED',
-              dedupKey: `review:${review.id}:undo:${review.version + 1}`,
-              payload: { reviewId: review.id },
-              scheduledAt: now,
-            },
-          });
+          await enqueueReviewNotifications(
+            tx,
+            { ...review, userId, version: review.version + 1 },
+            { dedupSuffix: `:undo:${review.version + 1}`, now },
+          );
         }
       } else {
         const application = await tx.application.findFirst({

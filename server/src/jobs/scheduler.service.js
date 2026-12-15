@@ -5,6 +5,7 @@ export function createSchedulerService({
   db,
   env,
   jobService,
+  notificationDispatcher = null,
   handlers = {},
   preTickHooks = [],
   getScopeUserIds = null,
@@ -13,7 +14,7 @@ export function createSchedulerService({
 }) {
   const activeLeases = new Map();
 
-  /** Execute one bounded scheduler tick and return strictly non-personal summary counts. */
+  /** Execute one bounded scheduler tick with a reserved notification slice before Gmail maintenance. */
   async function runTick({ maxJobs = env.MAX_JOBS_PER_TICK, now = new Date() } = {}) {
     const limit = Math.max(
       1,
@@ -25,6 +26,34 @@ export function createSchedulerService({
     const oldestDueAgeSec = await jobService.getOldestDueAgeSeconds({ userIds, now });
     const preTickSummary = {};
     let maintenanceFailed = 0;
+
+    // Drain due notifications first inside a dedicated budget so Gmail backfill never starves urgent alerts.
+    let notificationSummary = {
+      claimed: 0,
+      sent: 0,
+      failed: 0,
+      cancelled: 0,
+      deferred: 0,
+      deadLettered: 0,
+      oldestNotificationDueSec: null,
+    };
+
+    if (notificationDispatcher) {
+      try {
+        notificationSummary = await notificationDispatcher.processDueNotifications({
+          userIds,
+          limit: env.MAX_NOTIFICATIONS_PER_TICK,
+          deadlineAt: Math.min(startedAt + 15_000, deadlineAt),
+          now,
+        });
+      } catch (err) {
+        maintenanceFailed += 1;
+        logger?.warn(
+          { errorCode: err?.code || 'NOTIFICATION_DISPATCH_FAILED' },
+          'Scheduler notification dispatch pass failed',
+        );
+      }
+    }
 
     for (const hook of preTickHooks) {
       try {
@@ -136,26 +165,36 @@ export function createSchedulerService({
       }
     }
 
+    const allOk = failed === 0 && maintenanceFailed === 0 && notificationSummary.failed === 0;
+
     await db.prisma.schedulerHeartbeat.upsert({
       where: { key: heartbeatKey },
       create: {
         key: heartbeatKey,
         lastTickAt: now,
-        lastSuccessAt: failed === 0 && maintenanceFailed === 0 ? now : null,
+        lastSuccessAt: allOk ? now : null,
         lastErrorCode,
         jobsClaimed: claimedIds.length,
         jobsSucceeded: succeeded,
         jobsFailed: failed,
         oldestDueAgeSec,
+        notificationsClaimed: notificationSummary.claimed,
+        notificationsSent: notificationSummary.sent,
+        notificationsFailed: notificationSummary.failed,
+        oldestNotificationDueSec: notificationSummary.oldestNotificationDueSec,
       },
       update: {
         lastTickAt: now,
-        ...(failed === 0 && maintenanceFailed === 0 ? { lastSuccessAt: now } : {}),
+        ...(allOk ? { lastSuccessAt: now } : {}),
         lastErrorCode,
         jobsClaimed: claimedIds.length,
         jobsSucceeded: succeeded,
         jobsFailed: failed,
         oldestDueAgeSec,
+        notificationsClaimed: notificationSummary.claimed,
+        notificationsSent: notificationSummary.sent,
+        notificationsFailed: notificationSummary.failed,
+        oldestNotificationDueSec: notificationSummary.oldestNotificationDueSec,
       },
     });
 
@@ -165,6 +204,7 @@ export function createSchedulerService({
       failed,
       oldestDueAgeSec,
       maintenanceFailed,
+      notifications: notificationSummary,
       ...preTickSummary,
     };
   }

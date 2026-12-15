@@ -140,7 +140,14 @@ enum OutboxState {
   SENDING
   ACCEPTED
   FAILED
+  DEAD_LETTER
   CANCELLED
+}
+
+enum NotificationPriority {
+  URGENT
+  NORMAL
+  LOW
 }
 
 enum NotificationChannel {
@@ -204,6 +211,7 @@ enum BotActionType {
 
 enum IntegrationKind {
   GMAIL
+  TELEGRAM
 }
 
 enum IntegrationStatus {
@@ -258,6 +266,9 @@ model User {
   integrationConnections IntegrationConnection[]
   gmailConnections       GmailConnection[]
   oAuthAttempts          OAuthAttempt[]
+  telegramBindings       TelegramBinding[]
+  telegramPairingAttempts TelegramPairingAttempt[]
+  telegramUpdateReceipts TelegramUpdateReceipt[]
   conversations          Conversation[]
   conversationRequests   ConversationRequest[]
   automationPreferences  AutomationPreference[]
@@ -283,8 +294,9 @@ model Session {
   revokedAt DateTime?
   createdAt DateTime  @default(now())
 
-  user          User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  oAuthAttempts OAuthAttempt[]
+  user                    User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  oAuthAttempts           OAuthAttempt[]
+  telegramPairingAttempts TelegramPairingAttempt[]
 
   @@unique([id, userId])
   @@index([userId, expiresAt])
@@ -474,9 +486,11 @@ model ReviewItem {
   createdAt       DateTime       @default(now())
   updatedAt       DateTime       @updatedAt
 
-  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-  captureEvent CaptureEvent @relation(fields: [captureEventId, userId], references: [id, userId], onDelete: Cascade)
+  user              User                 @relation(fields: [userId], references: [id], onDelete: Cascade)
+  captureEvent      CaptureEvent         @relation(fields: [captureEventId, userId], references: [id, userId], onDelete: Cascade)
+  notificationItems NotificationOutbox[]
 
+  @@unique([id, userId])
   @@unique([captureEventId, userId])
   @@index([userId, state, priority, createdAt])
 }
@@ -516,29 +530,40 @@ model ActionTask {
 }
 
 model NotificationOutbox {
-  id                String              @id @default(cuid())
+  id                String               @id @default(cuid())
   userId            String
   taskId            String?
-  generation        Int                 @default(1)
+  generation        Int                  @default(1)
+  bindingId         String?
+  bindingGeneration Int?
+  reviewItemId      String?
+  reviewVersion     Int?
+  priority          NotificationPriority @default(NORMAL)
+  fenceToken        Int                  @default(0)
   type              String
   channel           NotificationChannel
   dedupKey          String
-  payload           Json                @default("{}")
+  payload           Json                 @default("{}")
   scheduledAt       DateTime
-  state             OutboxState         @default(QUEUED)
-  attempts          Int                 @default(0)
+  state             OutboxState          @default(QUEUED)
+  attempts          Int                  @default(0)
   nextAttemptAt     DateTime?
   leaseUntil        DateTime?
   lastErrorCode     String?
   providerMessageId String?
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  readAt            DateTime?
+  createdAt         DateTime             @default(now())
+  updatedAt         DateTime             @updatedAt
 
-  user User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  task ActionTask? @relation(fields: [taskId, userId], references: [id, userId], onDelete: NoAction)
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  task       ActionTask?      @relation(fields: [taskId, userId], references: [id, userId], onDelete: NoAction)
+  binding    TelegramBinding? @relation(fields: [bindingId, userId], references: [id, userId], onDelete: NoAction)
+  reviewItem ReviewItem?      @relation(fields: [reviewItemId, userId], references: [id, userId], onDelete: NoAction)
 
   @@unique([userId, dedupKey])
-  @@index([state, nextAttemptAt, scheduledAt])
+  @@index([state, priority, nextAttemptAt, scheduledAt])
+  @@index([userId, channel, readAt, createdAt])
+  @@index([leaseUntil])
 }
 
 model Job {
@@ -594,19 +619,24 @@ model RecognitionRule {
 }
 
 model BotAction {
-  id              String        @id @default(cuid())
-  userId          String
-  bindingId       String
-  actionType      BotActionType
-  targetId        String
-  expectedVersion Int
-  expiresAt       DateTime
-  consumedAt      DateTime?
-  createdAt       DateTime      @default(now())
+  id                String        @id @default(cuid())
+  userId            String
+  bindingId         String
+  bindingGeneration Int           @default(1)
+  actionType        BotActionType
+  targetId          String
+  expectedVersion   Int
+  outcomeCode       String?
+  outcomeVersion    Int?
+  expiresAt         DateTime
+  consumedAt        DateTime?
+  createdAt         DateTime      @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user    User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  binding TelegramBinding @relation(fields: [bindingId, userId], references: [id, userId], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+  @@index([userId, bindingId, expiresAt])
 }
 
 model AuditLog {
@@ -648,6 +678,7 @@ model IntegrationConnection {
 
   user            User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   gmailConnection GmailConnection?
+  telegramBinding TelegramBinding?
   conversations   Conversation[]
 
   @@unique([id, userId])
@@ -697,6 +728,64 @@ model OAuthAttempt {
 
   @@index([userId, expiresAt])
   @@index([expiresAt])
+}
+
+model TelegramBinding {
+  id             String    @id @default(cuid())
+  connectionId   String    @unique
+  userId         String
+  telegramUserId String
+  chatId         String
+  isActive       Boolean   @default(true)
+  pairedAt       DateTime  @default(now())
+  blockedAt      DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  user          User                   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  connection    IntegrationConnection  @relation(fields: [connectionId, userId], references: [id, userId], onDelete: Cascade)
+  outboxItems   NotificationOutbox[]
+  botActions    BotAction[]
+
+  @@unique([id, userId])
+  @@unique([connectionId, userId])
+  @@index([userId, isActive])
+  @@index([chatId, isActive])
+  @@index([telegramUserId, isActive])
+}
+
+model TelegramPairingAttempt {
+  id           String    @id @default(cuid())
+  userId       String
+  sessionId    String
+  codeHash     String    @unique
+  supersededAt DateTime?
+  expiresAt    DateTime
+  consumedAt   DateTime?
+  createdAt    DateTime  @default(now())
+
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session Session @relation(fields: [sessionId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@index([userId, consumedAt, supersededAt])
+  @@index([expiresAt])
+}
+
+model TelegramUpdateReceipt {
+  id          String   @id @default(cuid())
+  botKey      String
+  updateId    String
+  userId      String?
+  disposition String
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([botKey, updateId])
+  @@index([expiresAt])
+  @@index([userId, expiresAt])
 }
 
 model Conversation {
@@ -782,15 +871,19 @@ model AutomationPreference {
 }
 
 model SchedulerHeartbeat {
-  key             String    @id
-  lastTickAt      DateTime?
-  lastSuccessAt   DateTime?
-  lastErrorCode   String?
-  jobsClaimed     Int       @default(0)
-  jobsSucceeded   Int       @default(0)
-  jobsFailed      Int       @default(0)
-  oldestDueAgeSec Int?
-  updatedAt       DateTime  @updatedAt
+  key                      String    @id
+  lastTickAt               DateTime?
+  lastSuccessAt            DateTime?
+  lastErrorCode            String?
+  jobsClaimed              Int       @default(0)
+  jobsSucceeded            Int       @default(0)
+  jobsFailed               Int       @default(0)
+  oldestDueAgeSec          Int?
+  notificationsClaimed     Int       @default(0)
+  notificationsSent        Int       @default(0)
+  notificationsFailed      Int       @default(0)
+  oldestNotificationDueSec Int?
+  updatedAt                DateTime  @updatedAt
 }
 
 model SchedulerNonce {

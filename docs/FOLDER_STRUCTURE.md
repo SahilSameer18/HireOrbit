@@ -297,3 +297,25 @@ HireOrbit/
 - `scheduler/worker.mjs`, `scheduler/trigger.mjs`, `scheduler/wrangler.jsonc`: implemented Cloudflare caller and configuration, not a deployed service.
 - `scripts/run-sync-tick.mjs`: explicit signed local/remote tick CLI.
 - `server/test/phase2-regressions.test.js`, `server/test/phase2-integrity.integration.test.js`, `server/test/scheduler-trigger.test.js`: date, rule, cursor, policy, Review/undo, lease, OAuth, pagination and trigger regressions.
+
+## Subphases 3.1–3.2 Implemented Boundaries
+
+- `server/prisma/schema.prisma` (`20261215115000_phase3_notifications_telegram`):
+  added `TelegramBinding` (single active owner/chat/user partial indexes),
+  `TelegramPairingAttempt`, `TelegramUpdateReceipt`, extended `NotificationOutbox`
+  (`bindingId`, `bindingGeneration`, `reviewItemId`, `reviewVersion`, `priority`,
+  `fenceToken`, `readAt`, `DEAD_LETTER`), `BotAction`, and `SchedulerHeartbeat`.
+- `modules/notifications/`: added `guardian.policy.js` (pure DST-safe quiet hours,
+  cadence defaults, obsolete-warning & stale checks), `transport.contract.js`,
+  `notification.intents.js` (dual-channel transactional enqueueing & lease-safe
+  cancellation), `notification.dispatcher.js` (priority `SKIP LOCKED` claims,
+  expired-lease recovery, fence-conditioned commits outside HTTP), plus
+  `notification.validation.js`, `notification.service.js`,
+  `notification.controller.js`, and `notification.routes.js` for `/notifications`.
+- `auth/`, `shared/retention.js`, `tasks/`, `jobs/scheduler.service.js`, `coverage/`:
+  extended preferences, 7d/10m Telegram retention & safe account export/deletion,
+  reserved pre-maintenance urgent notification dispatch in ticks, and added
+  `notificationBacklog` + `TELEGRAM` health to `/coverage`.
+- `server/test/`: added `phase3-guardian-policy.test.js`,
+  `phase3-schema.integration.test.js`, and `phase3-notifications.integration.test.js`.
+  Real Telegram pairing/webhooks/commands (`3.3–3.4`) and UI (`3.5`) remain pending.

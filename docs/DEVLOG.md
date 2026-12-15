@@ -5,7 +5,7 @@ Target layout: [FOLDER_STRUCTURE.md](FOLDER_STRUCTURE.md)
 Phase 1 breakdown: [PHASE_1_PLAN.md](phases/PHASE_1_PLAN.md)
 Phase 2 breakdown: [PHASE_2_PLAN.md](phases/PHASE_2_PLAN.md)
 
-**Current status (2026-12-14):** Phase 1 complete and verified; Phase 2 (Subphases 2.1–2.6)
+**Current status (2026-12-15):** Phase 1 complete; Phase 2 implemented (open external gates remain); Phase 3 Subphases 3.1 & 3.2 verified locally (`107` backend tests; [PHASE_3_PLAN.md](phases/PHASE_3_PLAN.md)). Prior summary: Phase 1 complete and verified; Phase 2 (Subphases 2.1–2.6)
 implemented and verified locally against Neon PostgreSQL, Vite/client checks, and
 mocked Google HTTP/OIDC endpoints (live external Google OAuth/Pub/Sub & deployed
 remote cron trigger remain pending external verification). The approved UI is
@@ -361,3 +361,21 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
 - User supplied a successful `node spikes/telegram/check-telegram.mjs exercise` terminal run: one-time Start redeemed, synthetic message accepted by Telegram, and private-chat inline-button callback verified. No real application or task was modified.
 - Recorded this user-observed evidence in the spike README and Phase 3.1 plan. It does not prove public HTTPS webhook delivery, hosted scheduler reliability, cold-start latency, durable pairing/actions, or closed-browser production task delivery; those gates remain open.
 - Documentation-only follow-up; application tests were not rerun. README reviewed and remains accurate; no folder changes or new setup commands. Diff whitespace check passed.
+
+
+## Subphases 3.1 & 3.2 Completed — Phase 3 Schema, Guardian Policy, Outbox Dispatcher & Notification APIs (2026-12-15)
+
+- **Spike cleanup verification:** Ran `node spikes/telegram/check-telegram.mjs check` against the replacement bot token (`{"botVerified":true,"webhookConfigured":false,"pendingUpdates":0}`), confirming clean webhook removal and token validity. Hosted backend cold-start and public HTTPS webhook measurements remain deferred pending deployment.
+- **Subphase 3.1 — Schema, retention, account export/delete & Guardian policy (`prisma/`, `shared/retention.js`, `auth/`, `modules/notifications/`):**
+  - Applied migration `20261215115000_phase3_notifications_telegram` adding `IntegrationKind.TELEGRAM`, `OutboxState.DEAD_LETTER`, `NotificationPriority`, `TelegramBinding` (partial unique indexes enforcing 1 active binding per owner/chatId/telegramUserId), `TelegramPairingAttempt` (SHA-256 `codeHash` only), `TelegramUpdateReceipt` (7-day dedup), and extending `NotificationOutbox` (`bindingId`, `bindingGeneration`, `reviewItemId`, `reviewVersion`, `priority`, `fenceToken`, `readAt`, `CHECK` binding constraint), `BotAction`, and `SchedulerHeartbeat`.
+  - Updated `retention.js` (`TELEGRAM_PAIRING_TTL_MINUTES`, `TELEGRAM_RECEIPT_RETENTION_DAYS`, bounded purge), `account.service.js` (safe export excluding pairing hashes/chat IDs; deletion fencing & expired-lease `SENDING` check), and extended `PATCH /api/v1/me/preferences` (`allowUrgentDuringQuietHours`, `dailyBriefingTime`, bounded follow-up/check-in/nudge cadences) while preserving defaults for legacy users via `resolveGuardianPreferences`.
+  - Built pure DST-safe `guardian.policy.js` (default 22:00–08:00 quiet hours with equal-endpoint disable, cold/repeat/portal/post-interview business-day rules, stop on reply/terminal/archive/opt-out, promised-date precedence, 21-day derived staleness, obsolete pre-deadline suppression, pre-dispatch check honoring user timezone) and `transport.contract.js`.
+- **Subphase 3.2 — Transactional outbox, fenced dispatcher, scheduler slice & APIs (`modules/notifications/`, `tasks/`, `jobs/`, `coverage/`, `app.js`):**
+  - Added `notification.intents.js` queueing `IN_APP` and active paired `TELEGRAM` intents atomically across task/review/undo writes (`assertNotSending` and cancellation ignore expired worker leases cleanly).
+  - Implemented `notification.dispatcher.js` (`SKIP LOCKED` priority-ordered claims, expired-lease recovery, fence-token conditional commits outside DB transactions, `429 retry_after`, `DELIVERY_UNCERTAIN` retry caps, permanent `403` auto-revocation + `CoverageGap`, quiet-hours deferral, overdue summary conversion).
+  - Reserved an urgent/due notification dispatch window in `scheduler.service.js` ahead of Gmail maintenance/backfill (bounded by `MAX_NOTIFICATIONS_PER_TICK`), persisting notification counts in `SchedulerHeartbeat`.
+  - Added owner-scoped `GET /api/v1/notifications`, `POST /api/v1/notifications/:id/read`, and extended `GET /api/v1/coverage` with `notificationBacklog` and `TELEGRAM` health/revocation status.
+- **Verified (2026-12-15):**
+  - **107/107** server tests passed against Neon PostgreSQL (`REQUIRE_DB_TESTS=1 npm test`, zero skips), including `phase3-guardian-policy.test.js`, `phase3-schema.integration.test.js`, and `phase3-notifications.integration.test.js` (using fake Telegram transport).
+  - **11/11** client unit tests, Prettier format check, `oxlint --deny-warnings` (`0` warnings/errors), Vite build, **15/15** spike tests (`gmail-scope` + `telegram`), **30/30** parser holdout fixtures, `static-checks.mjs`, `prisma validate`, and `prisma migrate status` (`4 migrations`, up to date) passed.
+- **Remaining boundaries:** Real Bot API pairing, webhook handling, and commands (`3.3–3.4`), Phase 3 Settings/Notification UI (`3.5`), and live hosted Cron / closed-browser phone alert checks (`3.6`) remain next.

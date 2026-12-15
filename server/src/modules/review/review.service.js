@@ -82,7 +82,11 @@ export function createReviewService({ db }) {
         OR: [{ dedupKey: `review:${id}` }, { dedupKey: { startsWith: `review:${id}:` } }],
       };
       const sending = await tx.notificationOutbox.findFirst({
-        where: { ...reviewNotifications, state: 'SENDING' },
+        where: {
+          ...reviewNotifications,
+          state: 'SENDING',
+          OR: [{ leaseUntil: null }, { leaseUntil: { gt: now } }],
+        },
       });
 
       if (sending) {
@@ -90,8 +94,14 @@ export function createReviewService({ db }) {
       }
 
       await tx.notificationOutbox.updateMany({
-        where: { ...reviewNotifications, state: { in: ['QUEUED', 'FAILED'] } },
-        data: { state: 'CANCELLED' },
+        where: {
+          ...reviewNotifications,
+          OR: [
+            { state: { in: ['QUEUED', 'FAILED'] } },
+            { state: 'SENDING', leaseUntil: { lte: now } },
+          ],
+        },
+        data: { state: 'CANCELLED', leaseUntil: null },
       });
 
       const capture = review.captureEvent;

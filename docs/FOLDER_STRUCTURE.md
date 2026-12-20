@@ -3,7 +3,7 @@
 Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
 Naming: **HireOrbit** | Shared package (when needed): `@hireorbit/contracts` | Tagline: *"You apply. HireOrbit tracks. You act when something needs attention."*
 
-**Current state:** Phase 1 and Phase 2 core are implemented locally; external verification gates remain open. Phase 3 backend subphases 3.1–3.4 are locally implemented; 3.5 UI and 3.6 final failure drills/live verification remain pending. Entries marked with a future phase are proposed locations, not existing files or folders; `exists` marks implemented paths.
+**Current state:** Phases 1–3 core are implemented and locally verified; external hosted gates remain open. Phase 4.1 installation pairing and 4.2 reader/popup are implemented and locally verified through the actual unpacked Edge extension; later queue/restart/portal gates remain open. Later-phase entries are proposed paths unless marked `exists`.
 
 > **Rule:** Add folders only when their phase begins. Do not pre-create empty Phase 1+ module scaffolds during Phase 0.
 
@@ -122,16 +122,14 @@ HireOrbit/
 │           └── integrations/           [Phase 2–5: external I/O only -> hands raw data to capture/]
 │               ├── gmail/              [exists: OAuth, Pub/Sub, fenced sync, extractor and capture bridge]
 │               ├── telegram/           [Phase 3: pairing, BotAction callbacks, commands]
-│               ├── extension/          [Phase 4: pairing codes & scoped tokens]
-│               └── calendar/           [Phase 5: optional .ics export]
-│
-├── extension/                          [Phase 4: production Chrome MV3 unpacked extension]
-│   ├── manifest.json
-│   ├── background/                     [Service worker & offline UUID retry queue]
-│   ├── adapters/                       [Per-host adapters gated by copied/served capabilities]
-│   ├── capture/                        [Highlight > JSON-LD > adapter > meta plain-text JD]
-│   ├── popup/
-│   └── shared/
+│               ├── extension/                          [exists: local MV3 source; no runtime dependencies]
+│   ├── manifest.json                   [exists: storage/activeTab/scripting + local API host]
+│   ├── config.js                       [exists: fixed API/app and allowed fixture origins]
+│   ├── build.mjs                       [exists: copies theme/local Aspekta into ignored dist/]
+│   ├── background/worker.js            [exists: scoped transport, trusted messages, one pending capture]
+│   ├── capture/reader.js               [exists: bounded JSON-LD + explicit capture construction]
+│   ├── popup/                          [exists: HTML/CSS/JS popup presentation]
+│   └── test/                           [exists: reader/worker tests + bounded fixture server]
 │
 ├── scheduler/                          [exists: signed sync caller; deployment unverified]
 │   ├── worker.mjs
@@ -372,3 +370,14 @@ HireOrbit/
   Real Telegram pairing/webhooks/commands (`3.3–3.4`) and UI (`3.5`) remain pending.
 
 - `server/prisma/migrations/20261215180000_notification_acceptance_time/`: adds the immutable nullable notification acceptance timestamp.
+
+Phase 4 extension implementation is planned in [PHASE_4_PLAN.md](phases/PHASE_4_PLAN.md). Proposed extension paths become implemented only as the corresponding subphases are delivered.
+
+### Phase 4.1 / 4.2 additions
+
+- `server/src/modules/integrations/extension/extension.{routes,controller,service,validation}.js`: installation boundary and existing capture-pipeline integration; composed in `app.js`.
+- `server/prisma/migrations/20261215200000_extension_installations/`: additive installation/pairing tables with owner/session cascades.
+- `server/test/phase4-extension.integration.test.js`: PostgreSQL ownership, pairing race/expiry, scope, receipts, lifecycle, export and deletion checks.
+- `client/src/features/coverage/ExtensionIntegrationPanel.jsx`: session-based pairing and per-browser revocation alongside existing Coverage controls.
+- `tests/fixtures/portals/generic-job.html`: synthetic single-job reader fixture; contains no personal data.
+- `extension/dist/` is generated and ignored. Adapter/shared directories, capability-registry copy and the multi-item queue are not created yet.

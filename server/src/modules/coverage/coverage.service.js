@@ -288,7 +288,6 @@ export function createCoverageService({ db, env = null }) {
       'FORWARD',
     ]) {
       const assisted = ['MANUAL', 'QUICK_CAPTURE'].includes(source);
-      const plannedAdapter = ['EXTENSION', 'TELEGRAM'].includes(source);
       let capability = 'UNSUPPORTED';
       let health = 'UNKNOWN';
       let lastSuccessfulSyncAt = null;
@@ -333,9 +332,10 @@ export function createCoverageService({ db, env = null }) {
         health = tgSummary.health;
         lastSuccessfulSyncAt = tgSummary.lastSuccessfulSyncAt;
         reason = tgSummary.reason;
-      } else if (plannedAdapter) {
-        capability = 'DISABLED';
-        health = 'DISCONNECTED';
+      } else if (source === 'EXTENSION') {
+        capability = 'ASSISTED';
+        health = 'UNKNOWN';
+        reason = 'User-confirmed browser capture is available; browser availability and automatic portal coverage are not verified';
       }
 
       sources.push({

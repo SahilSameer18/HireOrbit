@@ -92,6 +92,14 @@ export async function purgeExpiredOperationalState(
       })
     : { count: 0 };
 
+  // Installation pairing capabilities have no historical retention requirement.
+  if (client.extensionPairing) {
+    await purge(client.extensionPairing, {
+      ...ownerFilter,
+      OR: [{ expiresAt: { lte: now } }, { consumedAt: { not: null } }],
+    });
+  }
+
   // Delete expired Telegram webhook update dedup receipts.
   const telegramReceiptsDeleted = client.telegramUpdateReceipt
     ? await purge(client.telegramUpdateReceipt, {

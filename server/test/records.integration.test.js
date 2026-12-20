@@ -291,7 +291,8 @@ test('application, contact, task, coverage, export, and account deletion APIs en
     assert.equal(coverage.status, 200);
     assert.equal(coverage.body.sources.find((source) => source.source === 'MANUAL').capability, 'ASSISTED');
     assert.equal(coverage.body.sources.find((source) => source.source === 'GMAIL').health, 'DISCONNECTED');
-    assert.equal(coverage.body.sources.find((source) => source.source === 'EXTENSION').capability, 'DISABLED');
+    assert.equal(coverage.body.sources.find((source) => source.source === 'EXTENSION').capability, 'ASSISTED');
+    assert.equal(coverage.body.sources.find((source) => source.source === 'EXTENSION').health, 'UNKNOWN');
     assert.equal(coverage.body.gaps.length, 1);
     assert.equal(coverage.body.gaps[0].sourceKey, `test-${owner.user.id}`);
   });

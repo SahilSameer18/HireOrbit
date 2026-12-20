@@ -1,3 +1,4 @@
+import { ExtensionIntegrationPanel } from './ExtensionIntegrationPanel';
 import { Badge, ResourceState } from '../../components/ui';
 import { useWorkspace } from '../../hooks/useWorkspace';
 import { useAuth } from '../../hooks/useAuth';
@@ -17,6 +18,7 @@ export function CoveragePage() {
     <div className="coverage-content stack">
       <GmailIntegrationPanel />
       <TelegramIntegrationPanel />
+      <ExtensionIntegrationPanel />
       <section className="panel">
         <div className="panel-header">
           <h2>Source coverage</h2>

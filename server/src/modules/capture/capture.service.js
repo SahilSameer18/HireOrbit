@@ -86,6 +86,7 @@ export function createCaptureService({ db }) {
     trustedRule = false,
     extraCandidates = [],
     forceReviewReasons = [],
+    confirmedByUser = false,
   }) {
     let identity = prepareIdentity(envelope.fields);
     const requestHash = hashToken(JSON.stringify({
@@ -211,7 +212,8 @@ export function createCaptureService({ db }) {
       where: { id: match.applicationId, userId },
     }) : null;
 
-    const userConfirmed = ['MANUAL', 'QUICK_CAPTURE'].includes(envelope.captureSource) &&
+    // Only server-authenticated adapters may supply the explicit confirmation flag.
+    const userConfirmed = (confirmedByUser || ['MANUAL', 'QUICK_CAPTURE'].includes(envelope.captureSource)) &&
       envelope.evidence.type === 'USER_CONFIRMED';
     const automatedTrusted = trustedRule &&
       envelope.evidence.ruleState === 'ACTIVE' &&
@@ -309,6 +311,7 @@ export function createCaptureService({ db }) {
     trustedRule = false,
     extraCandidates = [],
     forceReviewReasons = [],
+    confirmedByUser = false,
     tx = null,
   }) {
     const envelope = internalCaptureEnvelopeSchema.parse(input);
@@ -322,6 +325,7 @@ export function createCaptureService({ db }) {
         trustedRule,
         extraCandidates,
         forceReviewReasons,
+        confirmedByUser,
       });
     }
 
@@ -333,6 +337,7 @@ export function createCaptureService({ db }) {
       trustedRule,
       extraCandidates,
       forceReviewReasons,
+      confirmedByUser,
     }));
   }
 

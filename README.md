@@ -4,13 +4,14 @@
 
 Personal, invite-only, ₹0-budget job search tracking and follow-up system.
 
-**Status:** Phase 1 & Phase 2 core implemented (open live Google/deployed cron gates); Phase 3 (Subphases 3.1–3.6) implemented and verified locally against Neon PostgreSQL (`123` backend tests, `15` client tests). Hosted webhook/cron/closed-browser verification and browser extension capture (`Phase 4`) remain next.
+**Status:** Phase 1 & Phase 2 core implemented (open live Google/deployed cron gates); Phase 3 (Subphases 3.1–3.6) implemented and verified locally against Neon PostgreSQL (`123` backend tests, `15` client tests). Phase 4.1 pairing and Phase 4.2 reader/popup are implemented and verified through the actual unpacked Edge extension; Phase 4.3–4.6 remain open. Hosted webhook/cron/closed-browser checks remain deferred.
 
 ## Documentation
 - Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
 - Phase 1 plan (6 subphases): [docs/phases/PHASE_1_PLAN.md](docs/phases/PHASE_1_PLAN.md)
 - Phase 2 plan and open verification gates: [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
 - Phase 3 plan (6 subphases; local 3.1–3.6 verified, hosted checks deferred): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
+- Phase 4 extension plan (4.1–4.2 locally verified): [docs/phases/PHASE_4_PLAN.md](docs/phases/PHASE_4_PLAN.md)
 - Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
 - Target folder structure: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
 - Phase 0 spikes: [spikes/README.md](spikes/README.md)
@@ -32,7 +33,7 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 123 backend tests passed against configured PostgreSQL with zero skips; 15 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, 15 Gmail + Telegram spike tests, and Prisma schema/migration (`6` migrations) checks passed. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally. Hosting remains deferred by the owner.
+- Current verification (Phase 4.1/4.2): 125 backend tests passed against configured PostgreSQL with zero skips using `node --test --test-concurrency=2`; 15 client tests and 4 extension tests passed. Client/extension builds, lint, formatting, static checks, 30 synthetic parser fixtures and Prisma validation/status (`7` migrations) passed. Unbounded parallel backend testing hit Phase 3 transaction timeouts; those suites passed independently and the full bounded rerun passed. Actual unpacked Edge pairing, fixture extraction, Saved→Applied, application links, revocation and pending-discard flow passed after explicit installation approval. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally. Hosting remains deferred by the owner.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
 - Telegram feasibility spike: see [commands and verification limits](spikes/README.md#telegram-commands-repository-root). Runs separately with application Telegram disabled; production delivery remains planned.
 
@@ -286,3 +287,22 @@ use the next local morning for promised-date follow-ups, restore unsent disabled
 and reserve routine notification claims after four urgent claims per dispatcher instance.
 Telegram status now uses immutable acceptance times. Historical acceptance times remain unknown.
 Migration `20261215180000_notification_acceptance_time` adds the nullable timestamp.
+
+### Browser extension (local Phase 4.1 / 4.2)
+
+Keep the server and client running at their default local origins. Apply server migrations and regenerate Prisma after pulling these changes. Build from the repository root:
+
+```powershell
+node extension/build.mjs
+node --test extension/test/*.test.mjs
+```
+
+In Chrome or Edge, open the extensions page, enable Developer mode and choose **Load unpacked**, selecting `HireOrbit/extension/dist`. After source changes, rebuild and use **Reload** on the extension card. Do not select the source `extension/` folder: the build includes the shared theme and local Aspekta assets.
+
+1. In HireOrbit **Settings → Coverage → Browser capture**, choose **Pair a browser**.
+2. Enter the ten-minute code in the extension popup. A replacement code invalidates earlier unused codes. Credentials expire after 90 days and can be revoked in Coverage.
+3. For the synthetic reader fixture, run `npm run fixture` from `extension/`, open `http://localhost:4174/job?id=42`, then open the popup. This server exposes only the synthetic HTML listing. Other sites use manual fields with the current safe page URL; no scripts are injected on those sites.
+4. Check the editable company/role/URL. **Save opportunity** records Saved; **I submitted** explicitly records Applied. Merely viewing a page or clicking a portal’s Apply button does not record submission. Open the acknowledged application or Review result.
+5. If upload fails, the popup keeps one pending capture. Retry checks the original receipt without creating another capture ID. Check HireOrbit before explicitly discarding it: the server may already have accepted an interrupted upload. Disconnect removes the local credential; use Coverage to revoke it server-side. Pending work must be resolved or explicitly discarded before re-pairing.
+
+This build has `storage`, `activeTab` and `scripting` permissions plus local API host access. Transport is fixed to `http://localhost:3000`; workspace links target `http://localhost:5173`. Chrome host patterns cannot constrain a port, so the manifest grants localhost while transport code fixes the API origin. Changing origins later requires reviewing `extension/config.js`, manifest permissions and rebuilding. No production host, real portal adapter, automatic capture, multi-item queue or automatic retry schedule is enabled. Those belong to later subphases. Actual unpacked Edge pairing, extraction, Saved/Applied captures, application links, revocation, popup-close pending persistence and explicit disconnect/discard have been verified with synthetic data. Full browser/worker restart and later queue/portal gates remain open.

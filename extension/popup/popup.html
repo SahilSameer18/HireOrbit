@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>HireOrbit Capture</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <header>
+      <a class="brand" href="#" id="home"><span class="orbit" aria-hidden="true"></span>HireOrbit</a
+      ><button class="text-button" id="today">Open Today ↗</button>
+    </header>
+    <main>
+      <section id="connect" hidden>
+        <h1>Connect this browser</h1>
+        <p>Generate a pairing code in HireOrbit Settings.</p>
+        <form id="pair-form">
+          <label for="code">Pairing code</label
+          ><input id="code" required maxlength="32" autocomplete="off" spellcheck="false" /><button
+            class="primary"
+            type="submit"
+          >
+            Connect
+          </button>
+        </form>
+        <button class="text-button" id="settings">Open Settings ↗</button>
+      </section>
+      <section id="capture" hidden>
+        <p id="page-note" class="muted">Reading job details…</p>
+        <h1>Add opportunity</h1>
+        <form id="capture-form">
+          <label for="company">Company</label
+          ><input
+            id="company"
+            name="company"
+            required
+            maxlength="200"
+            autocomplete="organization"
+          /><label for="roleTitle">Role</label
+          ><input id="roleTitle" name="roleTitle" required maxlength="200" /><label for="jobUrl"
+            >Job URL</label
+          ><input
+            id="jobUrl"
+            name="jobUrl"
+            type="url"
+            required
+            maxlength="2048"
+            spellcheck="false"
+          />
+          <details>
+            <summary>Location &amp; salary</summary>
+            <label for="location">Location</label
+            ><input id="location" name="location" maxlength="200" /><label for="salaryText"
+              >Salary</label
+            ><input id="salaryText" name="salaryText" maxlength="200" />
+          </details>
+          <div class="capture-actions">
+            <button type="submit" value="LISTING_SAVED">Save opportunity</button
+            ><button type="submit" value="APPLICATION_CONFIRMED" class="primary">
+              I submitted
+            </button>
+          </div>
+        </form>
+      </section>
+      <section id="pending" hidden>
+        <h1>Capture needs attention</h1>
+        <p id="pending-label"></p>
+        <p>Saved on this browser. Retry to check its status in HireOrbit.</p>
+        <button id="retry" class="primary">Retry capture</button>
+      </section>
+      <section id="result" hidden>
+        <span class="result-symbol" aria-hidden="true">✓</span>
+        <h1 id="result-title" tabindex="-1"></h1>
+        <p id="result-description"></p>
+        <button id="open-result" class="primary">Open application</button
+        ><button id="back">Back to capture</button>
+      </section>
+      <details id="connection-controls" hidden>
+        <summary>Connection settings</summary>
+        <p>
+          Disconnect removes this browser’s credential. Revoke it in Settings to invalidate it on
+          the server.
+        </p>
+        <label
+          ><input id="discard-pending" type="checkbox" /> Discard any pending capture. Check
+          HireOrbit first: an interrupted upload may already be recorded.</label
+        >
+        <button id="disconnect">Disconnect this browser</button>
+      </details>
+      <p id="error" role="alert" hidden></p>
+      <p id="status" role="status" aria-live="polite"></p>
+    </main>
+    <footer>User-confirmed capture<span>HireOrbit Capture</span></footer>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

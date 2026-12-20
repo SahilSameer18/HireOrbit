@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "HireOrbit Capture",
+  "version": "0.1.0",
+  "description": "Save opportunities and explicitly record submitted applications in your private HireOrbit workspace.",
+  "permissions": ["storage", "activeTab", "scripting"],
+  "host_permissions": ["http://localhost/*"],
+  "background": { "service_worker": "background/worker.js", "type": "module" },
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_title": "Capture with HireOrbit"
+  },
+  "content_security_policy": {
+    "extension_pages": "script-src 'self'; object-src 'none'; base-uri 'none'"
+  }
+}

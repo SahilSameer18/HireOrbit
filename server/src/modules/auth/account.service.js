@@ -70,6 +70,12 @@ export function createAccountService({ db, revokeProviderTokens = null }) {
         data[model] = await tx[model].findMany({ where: { userId } });
       }
 
+      // Installation export intentionally excludes credential hashes and pairing capabilities.
+      data.extensionInstallation = await tx.extensionInstallation.findMany({
+        where: { userId },
+        select: { id: true, name: true, createdAt: true, expiresAt: true, revokedAt: true, lastSeenAt: true },
+      });
+
       data.integrationConnection = await tx.integrationConnection.findMany({
         where: { userId },
         select: {

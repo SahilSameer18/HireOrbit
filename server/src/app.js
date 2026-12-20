@@ -49,6 +49,9 @@ import { createRecognitionRouter } from './modules/recognition/recognition.route
 import { createAccountService } from './modules/auth/account.service.js';
 import { createAccountController } from './modules/auth/account.controller.js';
 import { createAccountRouter } from './modules/auth/account.routes.js';
+import { createExtensionService } from './modules/integrations/extension/extension.service.js';
+import { createExtensionController } from './modules/integrations/extension/extension.controller.js';
+import { createExtensionRouter } from './modules/integrations/extension/extension.routes.js';
 import { createGmailOAuthClient } from './modules/integrations/gmail/gmail.client.js';
 import { createGmailCaptureConsumer } from './modules/integrations/gmail/gmail.consumer.js';
 import { createGmailService } from './modules/integrations/gmail/gmail.service.js';
@@ -163,6 +166,13 @@ export function createApp({
       csrfGuard: requireCsrf({ env }),
     };
     const captureService = createCaptureService({ db });
+    const extensionService = createExtensionService({ db, captureService });
+    app.use('/api/v1', createExtensionRouter({
+      ...guards,
+      controller: createExtensionController({ service: extensionService }),
+      pairingLimiter: createAuthLimiter(env.NODE_ENV === 'test' ? 100 : 10),
+    }));
+
     const reviewService = createReviewService({ db });
     const auditService = createAuditService({ db });
     const applicationService = createApplicationService({ db, captureService });

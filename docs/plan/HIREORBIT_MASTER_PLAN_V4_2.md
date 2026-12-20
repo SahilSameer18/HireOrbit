@@ -4,7 +4,7 @@
 **Owner:** Sahil Sameer Siddique  
 **Updated:** 13 December 2026
 
-**Status:** Phase 1 complete and verified; Phase 2 planned and ready to start. Later-phase features remain proposed. Detailed evidence is recorded in the phase plans and development log.
+**Status:** Phases 1–3 core are implemented and locally verified; live/hosted gates remain open. Phase 4.1 pairing and 4.2 reader/popup are implemented and locally verified in the actual unpacked Edge extension; 4.3–4.6 remain open. Detailed evidence is recorded in the phase plans and development log.
 
 **Audience:** Sahil and a small invite-only circle of friends. No public launch planned.  
 **Budget:** ₹0 additional service expenditure; no automatic paid upgrades.  
@@ -16,7 +16,7 @@ This document **merges two earlier plans into one canonical specification**: *Hi
 
 **v4.1 revision (historical):** Added capture coverage, conversation intelligence, correction-driven recognition, versioned job descriptions, Telegram exception actions, optional independent monitoring and risk-specific gates.
 
-**v4.2 revision:** Supersedes v4.1. Retains the modular monolith, PostgreSQL durable jobs, optional Gmail, scoped Chrome capture and Telegram. Time-box discovery and optional scope, not correctness. Defer adaptive rule generation, JD versions/diffs and advanced conversation corrections; investigate the watchdog for at most two hours. Keep validated automatic recognition, independent action tasks and exception-only review. External source checks remain research references. Phase 1 code and browser verification are recorded in [PHASE_1_PLAN.md](../phases/PHASE_1_PLAN.md); Phase 2 Gmail implementation is locally verified, while live Gmail/hosted execution remain unverified; Phase 3 notification delivery is planned, not implemented.
+**v4.2 revision:** Supersedes v4.1. Retains the modular monolith, PostgreSQL durable jobs, optional Gmail, scoped Chrome capture and Telegram. Time-box discovery and optional scope, not correctness. Defer adaptive rule generation, JD versions/diffs and advanced conversation corrections; investigate the watchdog for at most two hours. Keep validated automatic recognition, independent action tasks and exception-only review. External source checks remain research references. Phase 1 code and browser verification are recorded in [PHASE_1_PLAN.md](../phases/PHASE_1_PLAN.md); Phase 2 Gmail implementation is locally verified, while live Gmail/hosted execution remain unverified; Phase 3 notification delivery is locally implemented; hosted verification remains open.
 
 **Product acceptance rule:** Optimize for zero routine logging and zero mandatory daily dashboard visits, while preserving accurate records and surfacing unknowns. A supported-source success rate alone is not proof of complete coverage. A rule that saves clicks but causes unsafe merges, incorrect deadlines or missed recruiter requests is not ready.
 
@@ -795,7 +795,9 @@ All APIs versioned `/api/v1`. Use Zod validation, consistent errors, bounded pag
 | `GET /applications/:id/touchpoints`, `/contacts` | Cross-channel evidence, contact management |
 | `POST /capture` | User-initiated structured capture / preview |
 | `POST /extension/capture` | Scoped installation token; durable idempotent ingestion. Accepts optional user-approved JD fields (`jdText` up to 25,000 characters, `jdSource`) and identity fields (`location`, `salaryText`); save JD only in the snapshot table when identity is resolved, otherwise omit it and offer explicit save later; returns duplicate warning. JD is not stored in general event payloads or durable jobs |
-| `POST /extension/pair`, `GET /integrations/extension` | Pair and inspect installations |
+| `POST /integrations/extension/pairing` | Session + CSRF issuance of a ten-minute single-use pairing code |
+| `POST /extension/pair`, `GET /integrations/extension` | Redeem pairing code and inspect owned installations |
+| `GET /extension/status` | Bearer-authenticated self-installation status only |
 | `DELETE /integrations/extension/:id` | Revoke token |
 | `GET /review`, `POST /review/:id/resolve` | Resolve exception with expected version |
 | `POST /audit/:id/undo` | Safe version-aware compensation |
@@ -1164,10 +1166,12 @@ Files: `server/src/modules/{tasks,notifications,integrations/telegram}`, `server
 
 ## Phase 4 — Desktop capture engine (3–5 focused blocks)
 
+Detailed implementation and popup-state plan: [PHASE_4_PLAN.md](../phases/PHASE_4_PLAN.md). Six subphases are defined; 4.1 and 4.2 are locally verified, including actual unpacked Edge pairing and fixture captures. First portal and optional P1 snapshot inclusion remain undecided.
+
 Dependencies: Phase 1. Goal: reduce actual logging effort on the job sites you use.
 
-- [ ] Extension token pairing, revocation, scope checks and rate limits.
-- [ ] Generic user-initiated capture on permitted pages, with Saved versus Applied choice and editable extracted fields.
+- [x] Extension token pairing, revocation, scope checks and rate limits (4.1).
+- [x] Generic user-initiated capture on the permitted local synthetic fixture, with Saved versus Applied choice and editable extracted fields; real portals remain gated by 4.4.
 - [ ] **Single saved job-description snapshot (P1, §5.5):** one-row `ApplicationSnapshot` migration, extraction priority tests, plain-text conversion, popup indicator/clear, `GET`/`PUT /applications/:id/snapshot`, explicit replacement with revision check, XSS/size/export/delete tests. No versions or diffs in v1.
 - [ ] Start with the generic reader. Add a site adapter only for the one or two portals you actually use, after the terms review, each with fixture tests.
 - [ ] One validated automatic confirmed-submission adapter, only on an allowed host; implement permission opt-in and explicit disabled modes. If no permitted automatic site can be confirmed, ship assisted capture honestly.

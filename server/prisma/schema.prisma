@@ -241,6 +241,8 @@ enum ConversationRequestState {
 }
 
 model User {
+  extensionInstallations ExtensionInstallation[]
+  extensionPairings      ExtensionPairing[]
   id           String   @id @default(cuid())
   email        String   @unique
   passwordHash String
@@ -287,6 +289,7 @@ model Invite {
 }
 
 model Session {
+  extensionPairings ExtensionPairing[]
   id        String    @id @default(cuid())
   userId    String
   tokenHash String    @unique
@@ -895,4 +898,31 @@ model SchedulerNonce {
   createdAt DateTime @default(now())
 
   @@index([expiresAt])
+}
+
+model ExtensionInstallation {
+  id         String    @id @default(cuid())
+  userId     String
+  name       String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  revokedAt  DateTime?
+  lastSeenAt DateTime?
+  createdAt  DateTime  @default(now())
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}
+
+model ExtensionPairing {
+  id         String    @id @default(cuid())
+  userId     String
+  sessionId  String
+  codeHash   String    @unique
+  expiresAt  DateTime
+  consumedAt DateTime?
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  session    Session   @relation(fields: [sessionId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
 }

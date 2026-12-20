@@ -16,7 +16,9 @@ import { createDb } from '../src/shared/db.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 if (process.env.REQUIRE_DB_TESTS === '1' && !hasDb) {
-  throw new Error('REQUIRE_DB_TESTS=1 requires DATABASE_URL; integration tests must not be skipped');
+  throw new Error(
+    'REQUIRE_DB_TESTS=1 requires DATABASE_URL; integration tests must not be skipped',
+  );
 }
 
 /** Generate signed HMAC scheduler headers matching the Cloudflare Cron worker. */
@@ -73,7 +75,10 @@ test(
     const noncesUsed = [];
     const heartbeatKey = `test-p36-${suffix}`;
 
-    let sendBehavior = async () => ({ status: 'ACCEPTED', providerMessageId: `msg-${crypto.randomUUID()}` });
+    let sendBehavior = async () => ({
+      status: 'ACCEPTED',
+      providerMessageId: `msg-${crypto.randomUUID()}`,
+    });
 
     const env = loadEnv({
       ...process.env,
@@ -180,7 +185,10 @@ test(
     // Elapsed interview dueAt must NOT auto-create POST_INTERVIEW_FOLLOWUP.
     assert.equal(
       await db.prisma.actionTask.count({
-        where: { applicationId: pastInterviewCapture.body.applicationId, type: 'POST_INTERVIEW_FOLLOWUP' },
+        where: {
+          applicationId: pastInterviewCapture.body.applicationId,
+          type: 'POST_INTERVIEW_FOLLOWUP',
+        },
       }),
       0,
     );
@@ -218,7 +226,9 @@ test(
     assert.ok(readRes.body.notification.readAt);
 
     // Task remains OPEN after notification mark-read.
-    const taskAfterRead = await db.prisma.actionTask.findUnique({ where: { id: interviewTask.id } });
+    const taskAfterRead = await db.prisma.actionTask.findUnique({
+      where: { id: interviewTask.id },
+    });
     assert.equal(taskAfterRead.state, 'OPEN');
 
     // 2. Promised-date precedence + explicit interview completion schedules POST_INTERVIEW_FOLLOWUP.
@@ -237,12 +247,25 @@ test(
         conversationId: convo.id,
         applicationId: pastInterviewCapture.body.applicationId,
         requestKind: 'REPLY_REQUIRED',
-        originEventId: `evt-${suffix}`,
+        originEventId: interviewTask.originEventId,
         requestKey: `req-${suffix}`,
         promisedDate: new Date(`${promisedDate}T00:00:00Z`),
       },
     });
 
+    // A farther promise from an older interview must never override this interview.
+    await db.prisma.conversationRequest.create({
+      data: {
+        userId: owner.user.id,
+        conversationId: convo.id,
+        applicationId: pastInterviewCapture.body.applicationId,
+        requestKind: 'REPLY_REQUIRED',
+        originEventId: `older-round-${suffix}`,
+        requestKey: `older-promise-${suffix}`,
+        promisedDate: new Date('2027-12-31T00:00:00Z'),
+        createdAt: new Date(interviewTask.createdAt.getTime() - 86400000),
+      },
+    });
     await request(app)
       .post(`/api/v1/tasks/${interviewTask.id}/done`)
       .set('Cookie', owner.cookie)
@@ -361,7 +384,13 @@ test(
         async sendNotification(ctx) {
           await db.prisma.user.update({
             where: { id: owner.user.id },
-            data: { settings: { telegramPrivacyMode: 'GENERIC', quietHoursStart: '00:00', quietHoursEnd: '00:00' } },
+            data: {
+              settings: {
+                telegramPrivacyMode: 'GENERIC',
+                quietHoursStart: '00:00',
+                quietHoursEnd: '00:00',
+              },
+            },
           });
           const stillValid = await ctx.beforeSend();
           if (!stillValid) {
@@ -374,7 +403,9 @@ test(
     });
     await toctouDispatcher.processDueNotifications({ userIds: [owner.user.id], limit: 1 });
     assert.equal(deliveredAfterFlip, false);
-    const afterToctou = await db.prisma.notificationOutbox.findUnique({ where: { id: toctouRow.id } });
+    const afterToctou = await db.prisma.notificationOutbox.findUnique({
+      where: { id: toctouRow.id },
+    });
     assert.equal(afterToctou.lastErrorCode, 'PREFERENCE_CHANGED');
 
     // 5. Yesterday's missed DAILY_BRIEFING is cancelled instead of replayed on outage recovery; URGENT priority wins limited batch.
@@ -433,6 +464,32 @@ test(
     );
     assert.equal(
       (await db.prisma.notificationOutbox.findUnique({ where: { id: routineLow.id } })).state,
+      'ACCEPTED',
+    );
+    // Sustained urgent backlog still yields a routine claim within five attempts.
+    const routine = await db.prisma.notificationOutbox.create({
+      data: {
+        userId: owner.user.id,
+        channel: 'IN_APP',
+        type: 'TASK_REMINDER',
+        priority: 'LOW',
+        dedupKey: `fair-routine-${suffix}`,
+        scheduledAt: new Date(Date.now() - 1000),
+      },
+    });
+    await db.prisma.notificationOutbox.createMany({
+      data: Array.from({ length: 8 }, (_, i) => ({
+        userId: owner.user.id,
+        channel: 'IN_APP',
+        type: 'TASK_REMINDER',
+        priority: 'URGENT',
+        dedupKey: `fair-urgent-${suffix}-${i}`,
+        scheduledAt: new Date(Date.now() - 1000),
+      })),
+    });
+    await priorityDispatcher.processDueNotifications({ userIds: [owner.user.id], limit: 5 });
+    assert.equal(
+      (await db.prisma.notificationOutbox.findUnique({ where: { id: routine.id } })).state,
       'ACCEPTED',
     );
   },

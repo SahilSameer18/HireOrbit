@@ -666,3 +666,19 @@ export function computeDailyBriefingSchedule({
     expiresAt: nextMidnight,
   };
 }
+
+/** Schedule the morning after a promised calendar date in the recipient's timezone. */
+export function afterPromisedDate(date, timezone) {
+  const day = new Date(
+    `${String(date instanceof Date ? date.toISOString() : date).slice(0, 10)}T00:00:00Z`,
+  );
+  day.setUTCDate(day.getUTCDate() + 1);
+  return resolveLocalWallTimeToUtc({
+    year: day.getUTCFullYear(),
+    month: day.getUTCMonth() + 1,
+    day: day.getUTCDate(),
+    hour: 9,
+    minute: 0,
+    timeZone: timezone,
+  });
+}

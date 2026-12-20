@@ -12,7 +12,9 @@ import { localDateAt } from '../src/utils/timezone.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 if (process.env.REQUIRE_DB_TESTS === '1' && !hasDb) {
-  throw new Error('REQUIRE_DB_TESTS=1 requires DATABASE_URL; integration tests must not be skipped');
+  throw new Error(
+    'REQUIRE_DB_TESTS=1 requires DATABASE_URL; integration tests must not be skipped',
+  );
 }
 
 test(
@@ -177,6 +179,17 @@ test(
       where: { id: briefingRow1.id },
     });
     assert.equal(cancelledBriefing.state, 'CANCELLED');
+
+    await request(app)
+      .patch('/api/v1/me/preferences')
+      .set('Cookie', cookie)
+      .set('X-CSRF-Token', csrf)
+      .send({ settings: { dailyBriefingEnabled: true } })
+      .expect(200);
+    assert.equal(
+      (await db.prisma.notificationOutbox.findUnique({ where: { id: briefingRow1.id } })).state,
+      'QUEUED',
+    );
 
     // Simulate an already-ACCEPTED briefing for today, disable, and re-enable -> must NOT replay or overwrite ACCEPTED.
     await db.prisma.notificationOutbox.update({

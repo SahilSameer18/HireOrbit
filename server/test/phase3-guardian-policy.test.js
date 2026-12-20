@@ -128,7 +128,14 @@ test('Guardian policy rules respect stop conditions, confirmed completions, prom
 
 test('evaluateOutboxBeforeDispatch cancels stale generations/inactive bindings and converts missed deadlines to overdue', () => {
   const staleGen = evaluateOutboxBeforeDispatch({
-    outbox: { taskId: 't1', generation: 1, type: 'INTERVIEW_WARNING_1H', channel: 'TELEGRAM', priority: 'URGENT', bindingId: 'b1' },
+    outbox: {
+      taskId: 't1',
+      generation: 1,
+      type: 'INTERVIEW_WARNING_1H',
+      channel: 'TELEGRAM',
+      priority: 'URGENT',
+      bindingId: 'b1',
+    },
     task: { id: 't1', state: 'OPEN', generation: 2, timezone: 'Asia/Kolkata' },
     bindingActive: true,
     now: new Date('2026-12-15T06:00:00Z'),
@@ -136,7 +143,14 @@ test('evaluateOutboxBeforeDispatch cancels stale generations/inactive bindings a
   assert.equal(staleGen.action, 'CANCEL');
 
   const inactiveBinding = evaluateOutboxBeforeDispatch({
-    outbox: { taskId: 't1', generation: 1, type: 'INTERVIEW_INITIAL', channel: 'TELEGRAM', priority: 'URGENT', bindingId: 'b1' },
+    outbox: {
+      taskId: 't1',
+      generation: 1,
+      type: 'INTERVIEW_INITIAL',
+      channel: 'TELEGRAM',
+      priority: 'URGENT',
+      bindingId: 'b1',
+    },
     task: { id: 't1', state: 'OPEN', generation: 1, timezone: 'Asia/Kolkata' },
     bindingActive: false,
     now: new Date('2026-12-15T06:00:00Z'),
@@ -144,8 +158,20 @@ test('evaluateOutboxBeforeDispatch cancels stale generations/inactive bindings a
   assert.equal(inactiveBinding.action, 'CANCEL');
 
   const passedDeadline = evaluateOutboxBeforeDispatch({
-    outbox: { taskId: 't1', generation: 1, type: 'ASSESSMENT_DEADLINE_WARNING_2H', channel: 'IN_APP', priority: 'URGENT' },
-    task: { id: 't1', state: 'OPEN', generation: 1, dueAt: '2026-12-15T05:00:00Z', timezone: 'Asia/Kolkata' },
+    outbox: {
+      taskId: 't1',
+      generation: 1,
+      type: 'ASSESSMENT_DEADLINE_WARNING_2H',
+      channel: 'IN_APP',
+      priority: 'URGENT',
+    },
+    task: {
+      id: 't1',
+      state: 'OPEN',
+      generation: 1,
+      dueAt: '2026-12-15T05:00:00Z',
+      timezone: 'Asia/Kolkata',
+    },
     now: new Date('2026-12-15T06:00:00Z'),
   });
   assert.equal(passedDeadline.action, 'CONVERT_OVERDUE');
@@ -205,4 +231,16 @@ test('computeDailyBriefingSchedule and dispatch checks handle opt-in, DST spring
   });
   assert.equal(staleBriefing.action, 'CANCEL');
   assert.equal(staleBriefing.reason, 'DAILY_BRIEFING_STALE_DATE');
+});
+
+test('promised dates resolve to the next local morning across extreme timezones', async () => {
+  const { afterPromisedDate } = await import('../src/modules/notifications/guardian.policy.js');
+  assert.equal(
+    afterPromisedDate('2026-12-15', 'Pacific/Kiritimati').toISOString(),
+    '2026-12-15T19:00:00.000Z',
+  );
+  assert.equal(
+    afterPromisedDate('2026-12-15', 'Etc/GMT+12').toISOString(),
+    '2026-12-16T21:00:00.000Z',
+  );
 });

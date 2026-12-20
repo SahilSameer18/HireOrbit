@@ -370,3 +370,5 @@ HireOrbit/
   duplicate sends, durable reply fallback, complete summaries, Guardian enqueueing,
   follow-up cadence, correction alerts and re-pair fencing regression coverage.
   Real Telegram pairing/webhooks/commands (`3.3–3.4`) and UI (`3.5`) remain pending.
+
+- `server/prisma/migrations/20261215180000_notification_acceptance_time/`: adds the immutable nullable notification acceptance timestamp.

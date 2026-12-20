@@ -286,7 +286,9 @@ export function createApp({
       jobService,
       notificationDispatcher,
       handlers: jobHandlers,
-      preNotificationHooks: [({ now, userIds }) => scheduleDailyBriefings(db, { userIds, now })],
+      preNotificationHooks: [
+        ({ now, userIds, deadlineAt }) => scheduleDailyBriefings(db, { userIds, now, deadlineAt }),
+      ],
       preTickHooks,
       getScopeUserIds: getSchedulerUserIds,
       heartbeatKey: schedulerHeartbeatKey,

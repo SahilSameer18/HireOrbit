@@ -276,8 +276,24 @@ export async function enqueueDailyBriefingNotifications(tx, { user, now = new Da
         dedupKey: `briefing:${user.id}:${schedule.dateKey}`,
       },
     },
-    select: { id: true },
+    select: { id: true, state: true, lastErrorCode: true },
   });
+
+  if (
+    existingInApp?.state === 'CANCELLED' &&
+    existingInApp.lastErrorCode === 'DAILY_BRIEFING_DISABLED'
+  ) {
+    await tx.notificationOutbox.update({
+      where: { id: existingInApp.id },
+      data: {
+        state: 'QUEUED',
+        scheduledAt: schedule.scheduledAt,
+        nextAttemptAt: null,
+        lastErrorCode: null,
+      },
+    });
+    enqueued += 1;
+  }
 
   if (!existingInApp) {
     await tx.notificationOutbox.create({
@@ -304,8 +320,26 @@ export async function enqueueDailyBriefingNotifications(tx, { user, now = new Da
           dedupKey: `briefing:${user.id}:${schedule.dateKey}:tg`,
         },
       },
-      select: { id: true },
+      select: { id: true, state: true, lastErrorCode: true },
     });
+
+    if (
+      existingTg?.state === 'CANCELLED' &&
+      existingTg.lastErrorCode === 'DAILY_BRIEFING_DISABLED'
+    ) {
+      await tx.notificationOutbox.update({
+        where: { id: existingTg.id },
+        data: {
+          state: 'QUEUED',
+          bindingId: binding.id,
+          bindingGeneration: binding.connection.generation,
+          scheduledAt: schedule.scheduledAt,
+          nextAttemptAt: null,
+          lastErrorCode: null,
+        },
+      });
+      enqueued += 1;
+    }
 
     if (!existingTg) {
       await tx.notificationOutbox.create({
@@ -331,7 +365,10 @@ export async function enqueueDailyBriefingNotifications(tx, { user, now = new Da
 /**
  * Reconcile today's opt-in daily briefings for scoped or opted-in owners during scheduler ticks.
  */
-export async function scheduleDailyBriefings(db, { userIds = null, now = new Date() } = {}) {
+export async function scheduleDailyBriefings(
+  db,
+  { userIds = null, now = new Date(), deadlineAt = Date.now() + 5000 } = {},
+) {
   const scopeFilter = Array.isArray(userIds) ? { id: { in: userIds } } : {};
   const users = await db.prisma.user.findMany({
     where: scopeFilter,
@@ -342,6 +379,9 @@ export async function scheduleDailyBriefings(db, { userIds = null, now = new Dat
   let dailyBriefingsQueued = 0;
 
   for (const user of users) {
+    if (Date.now() >= deadlineAt) {
+      break;
+    }
     const prefs = resolveGuardianPreferences(user.settings);
 
     if (!prefs.dailyBriefingEnabled) {

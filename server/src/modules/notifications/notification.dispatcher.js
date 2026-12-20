@@ -17,7 +17,13 @@ function computeBackoffMs(attempts) {
  */
 export async function claimNextDueNotification(
   db,
-  { userIds = null, excludeIds = [], leaseMs = DEFAULT_LEASE_MS, now = new Date() } = {},
+  {
+    userIds = null,
+    excludeIds = [],
+    leaseMs = DEFAULT_LEASE_MS,
+    now = new Date(),
+    preferRoutine = false,
+  } = {},
 ) {
   if (Array.isArray(userIds) && userIds.length === 0) {
     return null;
@@ -47,6 +53,7 @@ export async function claimNextDueNotification(
       ${userFilter}
       ${excludeFilter}
       ORDER BY
+        CASE WHEN ${preferRoutine} AND "priority" <> 'URGENT' THEN 0 ELSE 1 END ASC,
         CASE "priority"
           WHEN 'URGENT' THEN 0
           WHEN 'NORMAL' THEN 1
@@ -116,6 +123,7 @@ export async function getNotificationBacklogStats(db, { userIds = null, now = ne
  * Create the fenced outbox dispatcher for due IN_APP and injectable Telegram deliveries.
  */
 export function createNotificationDispatcher({ db, env, telegramTransport = null, logger = null }) {
+  let claimsSinceRoutine = 0;
   /** Fence provider results against disconnect/re-pair and changes to the linked domain record. */
   async function contextIsCurrent(tx, outbox) {
     if (
@@ -282,6 +290,7 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
       const outbox = await claimNextDueNotification(db, {
         userIds,
         excludeIds: attemptedIds,
+        preferRoutine: claimsSinceRoutine >= 4,
         now: claimTime,
       });
 
@@ -289,6 +298,7 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
         break;
       }
 
+      claimsSinceRoutine = outbox.priority === 'URGENT' ? claimsSinceRoutine + 1 : 0;
       claimed += 1;
       attemptedIds.push(outbox.id);
 
@@ -420,7 +430,7 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
       if (outbox.channel === 'IN_APP') {
         const committed = await commitFencedUpdate(
           outbox,
-          { state: 'ACCEPTED', leaseUntil: null, lastErrorCode: null },
+          { state: 'ACCEPTED', acceptedAt: new Date(), leaseUntil: null, lastErrorCode: null },
           { currentNow: new Date() },
         );
 
@@ -505,6 +515,7 @@ export function createNotificationDispatcher({ db, env, telegramTransport = null
           outbox,
           {
             state: 'ACCEPTED',
+            acceptedAt: new Date(),
             providerMessageId: normalized.providerMessageId,
             lastErrorCode: null,
             leaseUntil: null,

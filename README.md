@@ -32,7 +32,7 @@ npm run dev
   `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
   test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
   to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Current verification: 123 backend tests passed against configured PostgreSQL with zero skips; 15 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, 15 Gmail + Telegram spike tests, and Prisma schema/migration (`5` migrations) checks passed. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally. Hosting remains deferred by the owner.
+- Current verification: 123 backend tests passed against configured PostgreSQL with zero skips; 15 client tests, lint, formatting, production build, static checks, 30 synthetic parser fixtures, 15 Gmail + Telegram spike tests, and Prisma schema/migration (`6` migrations) checks passed. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally. Hosting remains deferred by the owner.
 - Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
 - Telegram feasibility spike: see [commands and verification limits](spikes/README.md#telegram-commands-repository-root). Runs separately with application Telegram disabled; production delivery remains planned.
 
@@ -280,3 +280,9 @@ Request deadlines can be confirmed with **Set deadline** on Today or application
 ```powershell
 node --env-file=server/.env scripts/configure-telegram-webhook.mjs --url=https://your-host.example/api/v1/webhooks/telegram
 ```
+
+Phase 3 audit follow-up fixes scope interview promises to the current interview context,
+use the next local morning for promised-date follow-ups, restore unsent disabled briefings,
+and reserve routine notification claims after four urgent claims per dispatcher instance.
+Telegram status now uses immutable acceptance times. Historical acceptance times remain unknown.
+Migration `20261215180000_notification_acceptance_time` adds the nullable timestamp.

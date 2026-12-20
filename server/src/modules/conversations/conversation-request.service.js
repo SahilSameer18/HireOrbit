@@ -1,3 +1,4 @@
+import { afterPromisedDate } from '../notifications/guardian.policy.js';
 import { assertNotSending, cancelTask, queueTaskReminder } from '../tasks/task.service.js';
 
 /** Build the deterministic TaskType matching a typed ConversationRequest and parsed date precision. */
@@ -358,19 +359,20 @@ export async function applyConversationEffects(
   }
 
   if (effects.promisedDate) {
-    const deferUntil = new Date(`${effects.promisedDate}T00:00:00Z`);
-    deferUntil.setUTCDate(deferUntil.getUTCDate() + 1);
     const tasks = await tx.actionTask.findMany({
       where: {
         userId,
         applicationId,
         state: 'OPEN',
         type: { in: ['COLD_FOLLOWUP', 'PORTAL_CHECKIN', 'POST_INTERVIEW_FOLLOWUP'] },
-        OR: [{ remindAt: null }, { remindAt: { lt: deferUntil } }],
       },
     });
 
     for (const task of tasks) {
+      const deferUntil = afterPromisedDate(effects.promisedDate, task.timezone);
+      if (task.remindAt && task.remindAt >= deferUntil) {
+        continue;
+      }
       await assertNotSending(tx, userId, [task.id]);
       await tx.notificationOutbox.updateMany({
         where: { userId, taskId: task.id, state: { in: ['QUEUED', 'FAILED'] } },

@@ -550,6 +550,7 @@ model NotificationOutbox {
   nextAttemptAt     DateTime?
   leaseUntil        DateTime?
   lastErrorCode     String?
+  acceptedAt        DateTime?
   providerMessageId String?
   readAt            DateTime?
   createdAt         DateTime             @default(now())

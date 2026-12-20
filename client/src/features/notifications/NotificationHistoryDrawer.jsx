@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { request } from '../../api/http';
 import { Modal } from '../../components/Modal';
@@ -21,6 +21,7 @@ import {
 export function NotificationHistoryDrawer({ onClose }) {
   const { user } = useAuth();
   const { revision } = useWorkspace();
+  const requestGeneration = useRef(0);
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [appended, setAppended] = useState({ items: [], nextCursor: undefined });
   const [updatedById, setUpdatedById] = useState({});
@@ -41,12 +42,16 @@ export function NotificationHistoryDrawer({ onClose }) {
 
   function switchFilter(nextUnread) {
     setUnreadOnly(nextUnread);
+    requestGeneration.current += 1;
+    setLoadingMore(false);
     setAppended({ items: [], nextCursor: undefined });
     setActionError(null);
     setReadFeedback('');
   }
 
   function refresh() {
+    requestGeneration.current += 1;
+    setLoadingMore(false);
     setAppended({ items: [], nextCursor: undefined });
     setActionError(null);
     setReadFeedback('');
@@ -58,6 +63,7 @@ export function NotificationHistoryDrawer({ onClose }) {
       return;
     }
 
+    const generation = requestGeneration.current;
     setLoadingMore(true);
     setActionError(null);
 
@@ -69,14 +75,21 @@ export function NotificationHistoryDrawer({ onClose }) {
       }
 
       const data = await request(`/notifications?${params.toString()}`);
+      if (generation !== requestGeneration.current) {
+        return;
+      }
       setAppended((prev) => ({
         items: mergeNotificationPages(prev.items, data.items),
         nextCursor: data.nextCursor || null,
       }));
     } catch (err) {
-      setActionError(err);
+      if (generation === requestGeneration.current) {
+        setActionError(err);
+      }
     } finally {
-      setLoadingMore(false);
+      if (generation === requestGeneration.current) {
+        setLoadingMore(false);
+      }
     }
   }
 

@@ -4,7 +4,7 @@ import { ConflictError, NotFoundError, ValidationError } from '../../utils/error
 import { TERMINAL_STAGES } from '../lifecycle/lifecycle.reducer.js';
 import {
   addBusinessDaysInTimeZone,
-  addCalendarDaysInTimeZone,
+  afterPromisedDate,
   resolveGuardianPreferences,
 } from '../notifications/guardian.policy.js';
 import { snoozesPastDue, taskBucket } from './task.policy.js';
@@ -165,6 +165,12 @@ export function createTaskService({ db, coverageService }) {
 
     // Explicit interview completion schedules post-interview follow-up (promised date takes precedence).
     if (action === 'done' && task.type === 'INTERVIEW' && task.applicationId) {
+      const sourceRequest = task.conversationRequestId
+        ? await tx.conversationRequest.findFirst({
+            where: { id: task.conversationRequestId, userId },
+            select: { conversationId: true },
+          })
+        : null;
       const [application, contact, user, latestPromise, existingFollowUp] = await Promise.all([
         tx.application.findFirst({
           where: { id: task.applicationId, userId },
@@ -178,8 +184,19 @@ export function createTaskService({ db, coverageService }) {
           : null,
         tx.user.findUnique({ where: { id: userId }, select: { timezone: true, settings: true } }),
         tx.conversationRequest.findFirst({
-          where: { userId, applicationId: task.applicationId, promisedDate: { not: null } },
-          orderBy: { promisedDate: 'desc' },
+          where: {
+            userId,
+            applicationId: task.applicationId,
+            promisedDate: { not: null },
+            state: { not: 'CANCELLED' },
+            createdAt: { gte: task.createdAt, lte: now },
+            ...(sourceRequest
+              ? { conversationId: sourceRequest.conversationId }
+              : {
+                  originEventId: task.originEventId || '__no_origin__',
+                }),
+          },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
           select: { promisedDate: true },
         }),
         tx.actionTask.findFirst({
@@ -203,7 +220,7 @@ export function createTaskService({ db, coverageService }) {
         const tz = task.timezone || user?.timezone || 'Asia/Kolkata';
         const prefs = resolveGuardianPreferences(user?.settings);
         const remindAt = latestPromise?.promisedDate
-          ? addCalendarDaysInTimeZone(latestPromise.promisedDate, 1, tz, 9, 0)
+          ? afterPromisedDate(latestPromise.promisedDate, tz)
           : addBusinessDaysInTimeZone(now, prefs.postInterviewBusinessDays, tz, 9, 0);
 
         await createTask(tx, {

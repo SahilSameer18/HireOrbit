@@ -435,3 +435,15 @@ Checked 365-day Gmail sender presence via `spikes/gmail-scope/check-portals.mjs`
 - Verification: full PostgreSQL-backed suite 121/121 passed with REQUIRE_DB_TESTS=1, zero skips; client 11/11, lint, formatting and production build passed. Changed backend modules passed warning-free oxlint; 15 spike tests, 30 parser fixtures, static security checks, Prisma validation and migration status (five migrations, current) passed. Initial restricted-network database run failed; network-enabled runs succeeded. No new schema migration was required by these fixes.
 - After the final immediate-reply privacy/generation guard, all 13 affected Telegram/audit tests passed against PostgreSQL with zero skips. Corrected a missing NotFoundError import on invalid interview targets. Final static checks, backend lint, local documentation links and both working/staged diff whitespace checks passed.
 - Reviewed and updated README, folder reference and existing Phase 3 plan. 3.5 and 3.6 remain unstarted: preference-change reconciliation, frontend pairing/history/accessibility, remaining concurrency/domain drills and real hosted closed-browser verification are explicitly planned, not marked complete. Deployment remains deferred; do not create services or tunnels without a new request.
+
+## Five audit fixes and responsive UI verification
+
+- Scoped interview promises to the current interview boundary and conversation/origin, excluding cancelled requests. Both entry points schedule 09:00 on the next local calendar date. Regression fixtures include an older unrelated promise and UTC+14/UTC-12 dates.
+- Dispatch existing alerts before bounded briefing preparation, then use remaining capacity for prepared briefings. Every fifth claim prefers routine work within a dispatcher instance.
+- Restore same-day unsent briefings cancelled by disabling, while preserving accepted rows. Discard obsolete history Load more responses after filter changes/refresh.
+- Applied additive migration 20261215180000_notification_acceptance_time to the configured development database. New acceptedAt is independent of read/update time. Historical timestamps remain unknown.
+- Verification: full backend 123/123 with zero skips after initial fixes, followed by 11 affected edge tests after timezone/scheduler changes. Client 15/15, lint, formatting, build, static checks, parser 30 fixtures and spike 15 tests passed.
+- Real browser walkthrough used isolated synthetic account at 1440x900 and 390x844. Checked Settings, Coverage, empty/populated notification history, pagination/filter switching, mark-read and Escape. Mobile dialog width 341px with no horizontal page overflow. Telegram stayed disabled. Initial sign-in needed a network-enabled local backend for database access.
+- Reviewed README and updated existing phase/master/folder documentation. Hosted gates remain open.
+
+- Final rerun of the two affected interview/scheduler and Telegram workflow suites passed after the final scheduling refinement. Prisma validation and all six migration records are current. Synthetic UI account/fixtures were removed. Final diff whitespace check passed.

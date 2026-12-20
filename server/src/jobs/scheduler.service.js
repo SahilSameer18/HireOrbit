@@ -39,22 +39,6 @@ export function createSchedulerService({
       oldestNotificationDueSec: null,
     };
 
-    for (const hook of preNotificationHooks) {
-      try {
-        const result = await hook({ now, userIds, deadlineAt });
-
-        if (result && typeof result === 'object') {
-          Object.assign(preTickSummary, result);
-        }
-      } catch (err) {
-        maintenanceFailed += 1;
-        logger?.warn(
-          { errorCode: err?.code || 'PRE_NOTIFICATION_HOOK_FAILED' },
-          'Scheduler pre-notification hook failed',
-        );
-      }
-    }
-
     if (notificationDispatcher) {
       try {
         notificationSummary = await notificationDispatcher.processDueNotifications({
@@ -69,6 +53,41 @@ export function createSchedulerService({
           { errorCode: err?.code || 'NOTIFICATION_DISPATCH_FAILED' },
           'Scheduler notification dispatch pass failed',
         );
+      }
+    }
+
+    for (const hook of preNotificationHooks) {
+      try {
+        const result = await hook({
+          now,
+          userIds,
+          deadlineAt: Math.min(Date.now() + 5000, deadlineAt),
+        });
+
+        if (result && typeof result === 'object') {
+          Object.assign(preTickSummary, result);
+        }
+      } catch (err) {
+        maintenanceFailed += 1;
+        logger?.warn(
+          { errorCode: err?.code || 'PRE_NOTIFICATION_HOOK_FAILED' },
+          'Scheduler pre-notification hook failed',
+        );
+      }
+    }
+
+    if (notificationDispatcher && preNotificationHooks.length && Date.now() < startedAt + 20_000) {
+      const remaining = env.MAX_NOTIFICATIONS_PER_TICK - notificationSummary.claimed;
+      if (remaining > 0) {
+        const next = await notificationDispatcher.processDueNotifications({
+          userIds,
+          limit: remaining,
+          deadlineAt: Math.min(startedAt + 20_000, deadlineAt),
+          now,
+        });
+        for (const key of ['claimed', 'sent', 'failed', 'cancelled', 'deferred', 'deadLettered']) {
+          notificationSummary[key] += next[key];
+        }
       }
     }
 

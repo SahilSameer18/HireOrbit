@@ -12,7 +12,9 @@ import { createDb } from '../src/shared/db.js';
 
 const hasDb = Boolean(process.env.DATABASE_URL);
 if (process.env.REQUIRE_DB_TESTS === '1' && !hasDb) {
-  throw new Error('REQUIRE_DB_TESTS=1 requires DATABASE_URL; integration tests must not be skipped');
+  throw new Error(
+    'REQUIRE_DB_TESTS=1 requires DATABASE_URL; integration tests must not be skipped',
+  );
 }
 
 /** Generate signed HMAC scheduler headers matching the Cloudflare Cron worker. */
@@ -69,7 +71,10 @@ test(
     const noncesUsed = [];
     const heartbeatKey = `test-p3-${suffix}`;
 
-    let transportPlan = () => ({ status: 'ACCEPTED', providerMessageId: `tg-msg-${crypto.randomUUID()}` });
+    let transportPlan = () => ({
+      status: 'ACCEPTED',
+      providerMessageId: `tg-msg-${crypto.randomUUID()}`,
+    });
     const transportCalls = [];
 
     const env = loadEnv({
@@ -92,7 +97,11 @@ test(
       schedulerHeartbeatKey: heartbeatKey,
       telegramTransport: {
         async sendNotification(ctx) {
-          transportCalls.push({ outboxId: ctx.outbox.id, channel: ctx.outbox.channel, type: ctx.outbox.type });
+          transportCalls.push({
+            outboxId: ctx.outbox.id,
+            channel: ctx.outbox.channel,
+            type: ctx.outbox.type,
+          });
           return transportPlan(ctx);
         },
       },
@@ -208,11 +217,15 @@ test(
     assert.equal(tick1.body.notifications.sent, 2);
     assert.equal(transportCalls.length, 1);
 
-    const heartbeat = await db.prisma.schedulerHeartbeat.findUnique({ where: { key: heartbeatKey } });
+    const heartbeat = await db.prisma.schedulerHeartbeat.findUnique({
+      where: { key: heartbeatKey },
+    });
     assert.equal(heartbeat.notificationsSent, 2);
 
     // 3. Stale task generation prevents sending if task is marked DONE before dispatch.
-    const taskA = await db.prisma.actionTask.findFirst({ where: { userId: ownerA.user.id, state: 'OPEN' } });
+    const taskA = await db.prisma.actionTask.findFirst({
+      where: { userId: ownerA.user.id, state: 'OPEN' },
+    });
     const snoozeAt = new Date(Date.now() + 3_600_000).toISOString();
     const snoozeRes = await request(app)
       .post(`/api/v1/tasks/${taskA.id}/snooze`)
@@ -272,9 +285,17 @@ test(
       .send({});
 
     const convertedOverdue = await db.prisma.notificationOutbox.findUnique({
-      where: { userId_dedupKey: { userId: ownerA.user.id, dedupKey: `overdue:${passedDueTask.id}:1:IN_APP` } },
+      where: {
+        userId_dedupKey: {
+          userId: ownerA.user.id,
+          dedupKey: `overdue:${passedDueTask.id}:1:IN_APP`,
+        },
+      },
     });
-    assert.ok(convertedOverdue, 'Obsolete pre-deadline warning must convert into deduped overdue summary');
+    assert.ok(
+      convertedOverdue,
+      'Obsolete pre-deadline warning must convert into deduped overdue summary',
+    );
 
     // Simulate RATE_LIMITED (429 retry_after), then PERMANENT_BLOCKED (403) auto-revocation + CoverageGap!
     const rateRow = await db.prisma.notificationOutbox.create({
@@ -300,7 +321,9 @@ test(
       .set(signedTickHeaders(schedulerSecret, nonce3))
       .send({});
 
-    const rateUpdated = await db.prisma.notificationOutbox.findUnique({ where: { id: rateRow.id } });
+    const rateUpdated = await db.prisma.notificationOutbox.findUnique({
+      where: { id: rateRow.id },
+    });
     assert.equal(rateUpdated.state, 'FAILED');
     assert.equal(rateUpdated.lastErrorCode, 'TELEGRAM_RATE_LIMITED');
     assert.ok(rateUpdated.nextAttemptAt.getTime() >= Date.now() + 90_000);
@@ -320,7 +343,9 @@ test(
 
     const deadRow = await db.prisma.notificationOutbox.findUnique({ where: { id: rateRow.id } });
     assert.equal(deadRow.state, 'DEAD_LETTER');
-    const bindingAfterBlock = await db.prisma.telegramBinding.findUnique({ where: { id: bindingA.id } });
+    const bindingAfterBlock = await db.prisma.telegramBinding.findUnique({
+      where: { id: bindingA.id },
+    });
     assert.equal(bindingAfterBlock.isActive, false);
     const tgGap = await db.prisma.coverageGap.findFirst({
       where: { userId: ownerA.user.id, sourceKey: 'TELEGRAM', state: 'OPEN' },
@@ -343,6 +368,9 @@ test(
       .send({});
     assert.equal(markReadB.status, 404);
 
+    const beforeRead = await db.prisma.notificationOutbox.findUnique({
+      where: { id: firstNotif.id },
+    });
     const markReadA = await request(app)
       .post(`/api/v1/notifications/${firstNotif.id}/read`)
       .set('Cookie', ownerA.cookie)
@@ -350,6 +378,10 @@ test(
       .send({});
     assert.equal(markReadA.status, 200);
     assert.ok(markReadA.body.notification.readAt);
+    const afterRead = await db.prisma.notificationOutbox.findUnique({
+      where: { id: firstNotif.id },
+    });
+    assert.equal(afterRead.acceptedAt?.toISOString(), beforeRead.acceptedAt?.toISOString());
 
     const coverageA = await request(app).get('/api/v1/coverage').set('Cookie', ownerA.cookie);
     assert.equal(coverageA.status, 200);
@@ -387,7 +419,9 @@ test(
     assert.equal(tickQuiet.status, 200);
     assert.equal(tickQuiet.body.notifications.deferred, 1);
 
-    const deferredQuiet = await db.prisma.notificationOutbox.findUnique({ where: { id: quietRow.id } });
+    const deferredQuiet = await db.prisma.notificationOutbox.findUnique({
+      where: { id: quietRow.id },
+    });
     assert.equal(deferredQuiet.state, 'QUEUED');
     assert.equal(deferredQuiet.lastErrorCode, 'QUIET_HOURS');
     assert.ok(deferredQuiet.nextAttemptAt > utcNow);
@@ -403,10 +437,16 @@ test(
         scheduledAt: new Date(Date.now() - 5000),
       },
     });
-    const worker1Claim = await claimNextDueNotification(db, { userIds: [ownerB.user.id], leaseMs: 1 });
+    const worker1Claim = await claimNextDueNotification(db, {
+      userIds: [ownerB.user.id],
+      leaseMs: 1,
+    });
     assert.equal(worker1Claim.id, fencedRow.id);
     await new Promise((resolve) => setTimeout(resolve, 25));
-    const worker2Claim = await claimNextDueNotification(db, { userIds: [ownerB.user.id], leaseMs: 30_000 });
+    const worker2Claim = await claimNextDueNotification(db, {
+      userIds: [ownerB.user.id],
+      leaseMs: 30_000,
+    });
     assert.equal(worker2Claim.id, fencedRow.id);
     assert.equal(worker2Claim.fenceToken, worker1Claim.fenceToken + 1);
 

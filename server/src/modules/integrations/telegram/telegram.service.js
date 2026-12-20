@@ -419,8 +419,8 @@ export function createTelegramService({
           channel: 'TELEGRAM',
           state: 'ACCEPTED',
         },
-        orderBy: { updatedAt: 'desc' },
-        select: { updatedAt: true },
+        orderBy: { acceptedAt: { sort: 'desc', nulls: 'last' } },
+        select: { acceptedAt: true },
       }),
     ]);
 
@@ -435,7 +435,7 @@ export function createTelegramService({
         detailMode: prefs.telegramPrivacyMode,
         pairedAt: null,
         blockedAt: null,
-        lastAcceptedAt: lastAccepted?.updatedAt?.toISOString() || null,
+        lastAcceptedAt: lastAccepted?.acceptedAt?.toISOString() || null,
         lastErrorCode: null,
         openGap: null,
       };
@@ -450,7 +450,7 @@ export function createTelegramService({
       detailMode: prefs.telegramPrivacyMode,
       pairedAt: binding?.pairedAt?.toISOString() || null,
       blockedAt: binding?.blockedAt?.toISOString() || null,
-      lastAcceptedAt: lastAccepted?.updatedAt?.toISOString() || null,
+      lastAcceptedAt: lastAccepted?.acceptedAt?.toISOString() || null,
       lastErrorCode: connection.lastErrorCode || null,
       openGap: openGap
         ? {
@@ -907,7 +907,7 @@ export function createTelegramService({
         await tx.notificationOutbox.updateMany({
           where: { id: receipt.id, state: 'QUEUED', fenceToken: 0 },
           data: current
-            ? { state: 'ACCEPTED' }
+            ? { state: 'ACCEPTED', acceptedAt: new Date() }
             : { state: 'CANCELLED', lastErrorCode: 'DELIVERY_CONTEXT_CHANGED' },
         });
       });

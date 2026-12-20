@@ -206,3 +206,13 @@ Folder layout: [FOLDER_STRUCTURE.md](../FOLDER_STRUCTURE.md) | Decisions: [DEVLO
 - [x] All static security checks, Prisma validation, backend suite, and client lint/test/build pass with zero skipped database tests.
 
 Provider references for implementation verification: [Telegram bot creation](https://core.telegram.org/bots/tutorial#obtain-your-bot-token), [Bot API requests](https://core.telegram.org/bots/api#making-requests), [setWebhook](https://core.telegram.org/bots/api#setwebhook). Re-check limits during the feasibility spike; documentation review does not establish deployed delivery.
+
+## Audit follow-up — five reliability fixes
+
+- Scoped interview promises by owner, application, source conversation/origin and current interview creation boundary. Select the latest relevant promise, ignoring cancelled requests. Both promise entry points schedule the following calendar day at 09:00 in the task timezone.
+- Dispatch existing due alerts before briefing preparation, bound preparation by the tick deadline, and dispatch newly prepared briefings with remaining capacity. Every fifth claim prefers routine work when available within a dispatcher instance.
+- Restore same-day CANCELLED/DAILY_BRIEFING_DISABLED rows on re-enable, preserving ACCEPTED rows.
+- Discard obsolete Load more responses after filter changes or refresh.
+- Persist acceptedAt separately from read/update time. Historical rows retain null.
+- Desktop 1440x900 and mobile 390x844 walkthrough used an isolated synthetic account. Checked Settings, Coverage, empty/populated notification history, pagination/filter switching, mark-read and Escape dismissal. Mobile dialog width was 341px with no page overflow. Real Telegram pairing remained disabled during this walkthrough.
+- Hosted gates remain unchecked.

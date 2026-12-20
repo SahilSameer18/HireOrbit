@@ -91,6 +91,12 @@ test(
       where: { id: paired.installation.id },
     });
     assert.notEqual(stored.tokenHash, paired.token);
+    const inventory = await request(app)
+      .get('/api/v1/integrations/extension')
+      .set('Cookie', a.cookie)
+      .expect(200);
+    assert.equal(inventory.body.platforms.length, 7);
+    assert.ok(inventory.body.platforms.every((platform) => platform.mode === 'DISABLED'));
     const input = {
       captureId: crypto.randomUUID(),
       kind: 'LISTING_SAVED',
@@ -139,6 +145,19 @@ test(
       ).stage,
       'APPLIED',
     );
+    const portalCapture = await submit({
+      ...input,
+      captureId: crypto.randomUUID(),
+      fields: {
+        company: 'Portal Company',
+        roleTitle: 'Designer',
+        jobUrl: 'https://www.linkedin.com/jobs/view/42',
+      },
+    }).expect(200);
+    const portalEvent = await db.prisma.captureEvent.findUnique({
+      where: { id: portalCapture.body.captureEventId },
+    });
+    assert.equal(portalEvent.channel, 'LINKEDIN');
     await db.prisma.extensionInstallation.update({
       where: { id: stored.id },
       data: { expiresAt: new Date(0) },

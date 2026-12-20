@@ -1,15 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-// Exercise the real worker boundary without granting a test page extension privileges.
-test('worker protects credentials, retains receipt identity and blocks unknown page injection', async () => {
+test('worker uses trusted contexts, durable queue, fixed transport, safe page access and reconnect boundaries', async () => {
   const data = {};
   let listener;
+  let alarmListener;
   let injections = 0;
   let currentUrl = 'https://unknown.example/job/42';
   let navigated = false;
   let failUpload = true;
   const uploads = [];
+  const alarms = [];
+  const hooks = {};
   globalThis.chrome = {
     runtime: {
       id: 'test-extension',
@@ -17,6 +19,26 @@ test('worker protects credentials, retains receipt identity and blocks unknown p
       onMessage: {
         addListener: (handler) => {
           listener = handler;
+        },
+      },
+      onStartup: {
+        addListener: (handler) => {
+          hooks.startup = handler;
+        },
+      },
+      onInstalled: {
+        addListener: (handler) => {
+          hooks.installed = handler;
+        },
+      },
+    },
+    alarms: {
+      create: async (name, info) => {
+        alarms.push({ name, ...info });
+      },
+      onAlarm: {
+        addListener: (handler) => {
+          alarmListener = handler;
         },
       },
     },
@@ -47,6 +69,7 @@ test('worker protects credentials, retains receipt identity and blocks unknown p
   globalThis.fetch = async (url, options) => {
     assert.equal(options.credentials, 'omit');
     assert.equal(options.redirect, 'error');
+    assert.ok(url.startsWith('http://localhost:3000/api/v1/'));
     const body = JSON.parse(options.body);
     if (url.endsWith('/extension/pair')) {
       return Response.json({
@@ -58,18 +81,11 @@ test('worker protects credentials, retains receipt identity and blocks unknown p
     if (failUpload) {
       throw new TypeError('network failed');
     }
-    return Response.json({
-      captureId: body.captureId,
-      state: 'COMMITTED',
-      applicationId: 'app-a',
-    });
+    return Response.json({ captureId: body.captureId, state: 'COMMITTED', applicationId: 'app-a' });
   };
   try {
     await import('../background/worker.js');
-    const sender = {
-      id: chrome.runtime.id,
-      url: chrome.runtime.getURL('popup/popup.html'),
-    };
+    const sender = { id: chrome.runtime.id, url: chrome.runtime.getURL('popup/popup.html') };
     const send = (message, context = sender) =>
       new Promise((resolve) => listener(message, context, resolve));
     assert.match((await send({ type: 'STATE' }, { ...sender, tab: { id: 1 } })).error, /Untrusted/);
@@ -77,11 +93,16 @@ test('worker protects credentials, retains receipt identity and blocks unknown p
     const state = await send({ type: 'STATE' });
     assert.equal(JSON.stringify(state).includes('secret-never'), false);
     assert.equal((await send({ type: 'READ' })).result.unavailable, true);
-    assert.equal(injections, 0);
-    currentUrl = 'chrome://extensions/';
-    assert.equal((await send({ type: 'READ' })).result.unavailable, true);
-    currentUrl = null;
-    assert.equal((await send({ type: 'READ' })).result.unavailable, true);
+    for (const url of [
+      'https://www.linkedin.com/jobs/view/42',
+      'https://www.instahyre.com/job/42',
+      'https://www.indeed.com/viewjob?jk=42',
+      'chrome://extensions/',
+      null,
+    ]) {
+      currentUrl = url;
+      assert.equal((await send({ type: 'READ' })).result.unavailable, true);
+    }
     assert.equal(injections, 0);
     currentUrl = 'http://localhost:4174/job?id=42';
     assert.equal((await send({ type: 'READ' })).result.fields.company, 'Orbit');
@@ -90,29 +111,38 @@ test('worker protects credentials, retains receipt identity and blocks unknown p
     const capture = {
       type: 'CAPTURE',
       kind: 'LISTING_SAVED',
-      fields: {
-        company: 'Orbit',
-        roleTitle: 'Engineer',
-        jobUrl: 'https://example.test/job?id=42',
-      },
+      fields: { company: 'Orbit', roleTitle: 'Engineer', jobUrl: 'https://example.test/job?id=42' },
     };
-    assert.match((await send(capture)).error, /Connection interrupted/);
-    const captureId = data.pending.capture.captureId;
-    assert.match((await send(capture)).error, /Retry/);
+    const accepted = await send(capture);
+    assert.equal(accepted.result.queued, true);
+    const captureId = accepted.result.captureId;
+    assert.equal(data.captureQueue.items[0].capture.captureId, captureId);
+    assert.equal((await send(capture)).result.captureId, captureId);
     assert.match((await send({ type: 'PAIR', code: 'b'.repeat(32) })).error, /Resolve/);
     assert.match((await send({ type: 'DISCONNECT' })).error, /Resolve/);
     failUpload = false;
-    assert.equal((await send({ type: 'RETRY' })).result.captureId, captureId);
+    // Recreate the actual worker module with only persisted Chrome storage retained.
+    data.captureQueue.items[0].nextAttemptAt = 0;
+    await import('../background/worker.js?restart-test');
+    await hooks.startup();
+    assert.equal(data.captureQueue.items[0].state, 'SYNCED');
+    const receipt = await send({ type: 'RETRY', captureId });
+    assert.equal(receipt.result.captureId, captureId);
     assert.equal(uploads.length, 2);
     assert.deepEqual(uploads[0], uploads[1]);
-    assert.equal(data.pending, undefined);
+    assert.equal(data.captureQueue.items[0].state, 'SYNCED');
+    assert.equal(
+      JSON.stringify((await send({ type: 'EXPORT' })).result).includes('secret-never'),
+      false,
+    );
+    await hooks.startup();
+    await hooks.installed();
+    await alarmListener({ name: 'hireorbit-capture-recovery' });
+    assert.ok(alarms.length > 0);
+    assert.equal(uploads.length, 2);
     await send({ type: 'DISCONNECT' });
     assert.equal(data.credential, undefined);
-    await send({ type: 'PAIR', code: 'b'.repeat(32) });
-    failUpload = true;
-    await send(capture);
-    await send({ type: 'DISCONNECT', discardPending: true });
-    assert.deepEqual(data, {});
+    assert.equal(data.captureQueue.items.length, 0);
   } finally {
     globalThis.fetch = originalFetch;
     delete globalThis.chrome;

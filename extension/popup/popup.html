@@ -64,10 +64,11 @@
         </form>
       </section>
       <section id="pending" hidden>
-        <h1>Capture needs attention</h1>
+        <h1>Saved on this browser</h1>
         <p id="pending-label"></p>
-        <p>Saved on this browser. Retry to check its status in HireOrbit.</p>
+        <p>Server confirmation is still pending. You can keep capturing other opportunities.</p>
         <button id="retry" class="primary">Retry capture</button>
+        <button id="queued-back">Add another opportunity</button>
       </section>
       <section id="result" hidden>
         <span class="result-symbol" aria-hidden="true">✓</span>
@@ -76,6 +77,16 @@
         <button id="open-result" class="primary">Open application</button
         ><button id="back">Back to capture</button>
       </section>
+      <details id="queue-panel" hidden>
+        <summary id="queue-summary">Captures</summary>
+        <p id="queue-notice" role="status"></p>
+        <div id="queue-list"></div>
+        <button id="export-queue">Export queue</button>
+        <p class="muted">
+          Pending details stay here for seven days. Check HireOrbit before discarding an interrupted
+          upload.
+        </p>
+      </details>
       <details id="connection-controls" hidden>
         <summary>Connection settings</summary>
         <p>
@@ -83,7 +94,7 @@
           the server.
         </p>
         <label
-          ><input id="discard-pending" type="checkbox" /> Discard any pending capture. Check
+          ><input id="discard-pending" type="checkbox" /> Discard all pending captures. Check
           HireOrbit first: an interrupted upload may already be recorded.</label
         >
         <button id="disconnect">Disconnect this browser</button>

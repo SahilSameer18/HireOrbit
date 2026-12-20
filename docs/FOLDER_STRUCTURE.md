@@ -3,7 +3,7 @@
 Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
 Naming: **HireOrbit** | Shared package (when needed): `@hireorbit/contracts` | Tagline: *"You apply. HireOrbit tracks. You act when something needs attention."*
 
-**Current state:** Phases 1–3 core are implemented and locally verified; external hosted gates remain open. Phase 4.1 installation pairing and 4.2 reader/popup are implemented and locally verified through the actual unpacked Edge extension; later queue/restart/portal gates remain open. Later-phase entries are proposed paths unless marked `exists`.
+**Current state:** Phases 1–3 core are implemented and locally verified; external hosted gates remain open. Phase 4.1 installation pairing and 4.2 reader/popup are implemented and locally verified through the actual unpacked Edge extension; 4.3 persistent queue and 4.4 assisted capability registry are implemented and automatically tested. Native 0.2.0 queue/restart gates remain open. Later-phase entries are proposed paths unless marked `exists`.
 
 > **Rule:** Add folders only when their phase begins. Do not pre-create empty Phase 1+ module scaffolds during Phase 0.
 
@@ -122,14 +122,20 @@ HireOrbit/
 │           └── integrations/           [Phase 2–5: external I/O only -> hands raw data to capture/]
 │               ├── gmail/              [exists: OAuth, Pub/Sub, fenced sync, extractor and capture bridge]
 │               ├── telegram/           [Phase 3: pairing, BotAction callbacks, commands]
-│               ├── extension/                          [exists: local MV3 source; no runtime dependencies]
-│   ├── manifest.json                   [exists: storage/activeTab/scripting + local API host]
-│   ├── config.js                       [exists: fixed API/app and allowed fixture origins]
-│   ├── build.mjs                       [exists: copies theme/local Aspekta into ignored dist/]
-│   ├── background/worker.js            [exists: scoped transport, trusted messages, one pending capture]
-│   ├── capture/reader.js               [exists: bounded JSON-LD + explicit capture construction]
-│   ├── popup/                          [exists: HTML/CSS/JS popup presentation]
-│   └── test/                           [exists: reader/worker tests + bounded fixture server]
+│               └── extension/          [exists: pairing/capture routes, controller, service, validation]
+│
+├── extension/                          [exists: local MV3 source; no runtime dependencies]
+│   ├── manifest.json                   [exists: storage/activeTab/scripting/alarms + local API host]
+│   ├── config.js                       [exists: fixed local API/app origins]
+│   ├── build.mjs                       [exists: copies theme, Aspekta and canonical registry to dist/]
+│   ├── adapters/capabilities.js         [exists: exact-host policy and assisted manual fallback]
+│   ├── background/
+│   │   ├── worker.js                   [exists: trusted messages, claims, alarm/startup orchestration]
+│   │   ├── queue.js                    [exists: bounded versioned storage, retry, retention and fencing]
+│   │   └── transport.js                [exists: fixed-origin HTTP, safe errors and Retry-After]
+│   ├── capture/reader.js               [exists: bounded owned-fixture reader + capture construction]
+│   ├── popup/                          [exists: HTML/CSS, popup.js form and queue-view.js rendering]
+│   └── test/                           [exists: reader/worker/queue/transport/capability/build tests]
 │
 ├── scheduler/                          [exists: signed sync caller; deployment unverified]
 │   ├── worker.mjs
@@ -380,4 +386,15 @@ Phase 4 extension implementation is planned in [PHASE_4_PLAN.md](phases/PHASE_4_
 - `server/test/phase4-extension.integration.test.js`: PostgreSQL ownership, pairing race/expiry, scope, receipts, lifecycle, export and deletion checks.
 - `client/src/features/coverage/ExtensionIntegrationPanel.jsx`: session-based pairing and per-browser revocation alongside existing Coverage controls.
 - `tests/fixtures/portals/generic-job.html`: synthetic single-job reader fixture; contains no personal data.
-- `extension/dist/` is generated and ignored. Adapter/shared directories, capability-registry copy and the multi-item queue are not created yet.
+- `extension/dist/` is generated and ignored. The canonical capability registry and queue additions are documented below; no empty shared/observer scaffolds are created.
+
+
+### Phase 4.3 / 4.4 additions
+
+- `server/src/config/platform-capabilities.json`: canonical seven-portal manual inventory plus owned local fixture; consumed by the server and copied/inlined during extension build.
+- `extension/background/queue.js`, `transport.js`: serialized persisted state and bounded retry transport. `worker.js` owns credential transitions, claims and recovery alarms.
+- `extension/adapters/capabilities.js`: exact-host matching and manual URL fallback; only the owned fixture can inject the existing reader.
+- `extension/popup/queue-view.js`: expandable queue rendering, stable focus, per-item retry/open/confirmed removal; main popup module owns editable form and export.
+- `tests/fixtures/portals/assisted-states.json`: synthetic listing/apply/success/failure/layout states, not captured portal HTML.
+- `extension/test/{queue,transport,capabilities,build}.test.mjs` plus updated worker test: persistence/failure/policy/package checks. Existing backend extension tests cover portal inventory and exact-host channel attribution.
+- No database migration, new dependency, automatic portal observer or optional portal host permission was added. Native 0.2.0 runtime verification remains open in the active Phase 4 plan.

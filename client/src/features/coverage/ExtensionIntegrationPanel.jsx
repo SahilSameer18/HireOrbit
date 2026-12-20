@@ -115,6 +115,31 @@ export function ExtensionIntegrationPanel() {
           )}
         </div>
       ))}
+      <details className="integration-details mt-4">
+        <summary>Portal capture modes</summary>
+        <p className="muted mt-3">
+          Manual entry works independently of inbox capture. No automatic portal observer is
+          enabled.
+        </p>
+        {resource.data?.platforms?.map((platform) => (
+          <div className="source-row" key={platform.id}>
+            <div>
+              <strong>{platform.name} · Manual entry</strong>
+              <p className="muted">{platform.reason}</p>
+              <small>
+                Policy review:{' '}
+                {platform.policyStatus === 'UNVERIFIED' ? 'Incomplete' : 'Page reading restricted'}{' '}
+                · {platform.reviewedAt}
+              </small>
+              <p>
+                <a href={platform.policyUrl} target="_blank" rel="noreferrer">
+                  Platform terms ↗
+                </a>
+              </p>
+            </div>
+          </div>
+        ))}
+      </details>
       <Button variant="secondary" onClick={resource.reload} disabled={resource.loading}>
         Refresh browsers
       </Button>

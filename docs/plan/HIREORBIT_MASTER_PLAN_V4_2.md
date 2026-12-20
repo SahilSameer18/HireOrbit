@@ -4,7 +4,7 @@
 **Owner:** Sahil Sameer Siddique  
 **Updated:** 13 December 2026
 
-**Status:** Phases 1–3 core are implemented and locally verified; live/hosted gates remain open. Phase 4.1 pairing and 4.2 reader/popup are implemented and locally verified in the actual unpacked Edge extension; 4.3–4.6 remain open. Detailed evidence is recorded in the phase plans and development log.
+**Status:** Phases 1–3 core are implemented and locally verified; live/hosted gates remain open. Phase 4.1 pairing and 4.2 reader/popup are implemented and locally verified in the actual unpacked Edge extension; 4.3 queue and 4.4 assisted capture are implemented and automatically tested; native 0.2.0 queue/restart gates and 4.5–4.6 remain open. Detailed evidence is recorded in the phase plans and development log.
 
 **Audience:** Sahil and a small invite-only circle of friends. No public launch planned.  
 **Budget:** ₹0 additional service expenditure; no automatic paid upgrades.  
@@ -318,7 +318,7 @@ Keep **capability** (what can legitimately be observed) separate from **health**
 
 **User-initiated capture (first implementation).** On a permitted page, the candidate opens the popup or shortcut, sees detected company, title, URL and evidence type, then chooses `Save opportunity` or `I submitted this application`. A click on Apply, opening an ATS page or viewing a listing must never be interpreted as a successful submission. The confirmation in the extension is sufficient; don't force a second web-dashboard review unless matching is ambiguous.
 
-**Automatic confirmed-submission capture (after validation).** Opt in separately for each permitted host. A content script observes the relevant supported confirmation state (not all browsing). Capture only known successful-submission evidence: a tested success route/banner/structured confirmation, bound to known job identity. Use DOM changes for permitted SPA pages, debounce and bound observation. Do not inspect form fields, resumes, passwords or entire pages. Missing job identity or ambiguous success creates a review proposal, not a fake applied record. Start with one permitted site the user actually uses; expand only when policy and fixtures support it.
+**Automatic confirmed-submission capture (deferred; owner selected assisted capture for 4.4).** Opt in separately for each permitted host. A content script observes the relevant supported confirmation state (not all browsing). Capture only known successful-submission evidence: a tested success route/banner/structured confirmation, bound to known job identity. Use DOM changes for permitted SPA pages, debounce and bound observation. Do not inspect form fields, resumes, passwords or entire pages. Missing job identity or ambiguous success creates a review proposal, not a fake applied record. Start with one permitted site the user actually uses; expand only when policy and fixtures support it.
 
 ## 5.2 Permissions and lifecycle
 
@@ -1166,17 +1166,17 @@ Files: `server/src/modules/{tasks,notifications,integrations/telegram}`, `server
 
 ## Phase 4 — Desktop capture engine (3–5 focused blocks)
 
-Detailed implementation and popup-state plan: [PHASE_4_PLAN.md](../phases/PHASE_4_PLAN.md). Six subphases are defined; 4.1 and 4.2 are locally verified, including actual unpacked Edge pairing and fixture captures. First portal and optional P1 snapshot inclusion remain undecided.
+Detailed implementation and popup-state plan: [PHASE_4_PLAN.md](../phases/PHASE_4_PLAN.md). Six subphases are defined; 4.1 and 4.2 are locally verified, including actual unpacked Edge pairing and fixture captures. The owner chose assisted capture for seven portals (manual fields plus URL; no real-site reading/automatic observation). Queue and capability implementation passed automated checks; native 0.2.0 reload/queue/restart verification remains open. Optional P1 snapshot inclusion remains undecided.
 
 Dependencies: Phase 1. Goal: reduce actual logging effort on the job sites you use.
 
 - [x] Extension token pairing, revocation, scope checks and rate limits (4.1).
 - [x] Generic user-initiated capture on the permitted local synthetic fixture, with Saved versus Applied choice and editable extracted fields; real portals remain gated by 4.4.
 - [ ] **Single saved job-description snapshot (P1, §5.5):** one-row `ApplicationSnapshot` migration, extraction priority tests, plain-text conversion, popup indicator/clear, `GET`/`PUT /applications/:id/snapshot`, explicit replacement with revision check, XSS/size/export/delete tests. No versions or diffs in v1.
-- [ ] Start with the generic reader. Add a site adapter only for the one or two portals you actually use, after the terms review, each with fixture tests.
-- [ ] One validated automatic confirmed-submission adapter, only on an allowed host; implement permission opt-in and explicit disabled modes. If no permitted automatic site can be confirmed, ship assisted capture honestly.
-- [ ] Persistent queue, stable capture UUIDs, acknowledgements, retries, offline/error status and popup health display.
-- [ ] Duplicate warnings and one-tap fallback outside restricted sites; no repeated dashboard approval for already confirmed data unless ambiguous.
+- [x] Start with the owned-fixture reader; deliver an exact-host capability registry and assisted fallback for seven portals, with synthetic state fixtures (4.4). No real portal reader is enabled.
+- [x] Ship the owner-selected assisted capture mode honestly: seven manual portal entries, explicit Saved/Applied and no automatic observation. Automatic adapters/permission opt-in remain deferred.
+- [x] Implement persistent bounded queue, immutable capture UUIDs, receipts, retries, offline/error status, export/discard and ownership fencing (4.3). Automated checks pass; native offline/restart verification is still an open gate.
+- [x] Duplicate receipts and manual fallback without page injection; no repeated dashboard approval for unambiguous user-confirmed captures.
 - [ ] Unpacked installation/update instructions for yourself and friends; test after Chrome restart.
 
 Files: `extension/manifest.json`, `background/`, `adapters/`, `capture/`, `popup/`, `platform-capabilities.json`; extension pair/capture/status endpoints.

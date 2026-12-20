@@ -1,3 +1,4 @@
+import platformRegistry from '../../../config/platform-capabilities.json' with { type: 'json' };
 import { generateOpaqueToken, hashToken } from '../../../shared/crypto.js';
 import { withOwnerTransaction } from '../../../shared/transaction.js';
 import { NotFoundError, UnauthorizedError } from '../../../utils/errors.js';
@@ -14,6 +15,22 @@ function publicInstallation(row) {
     revokedAt: row.revokedAt,
     lastSeenAt: row.lastSeenAt,
   };
+}
+
+/** Attribute the browser-provided URL without trusting caller-supplied portal/evidence labels. */
+function captureChannel(value) {
+  const host = new URL(value).hostname;
+  const portal = platformRegistry.platforms.find((entry) => entry.hosts.includes(host));
+  if (!portal || portal.id === 'local-fixture') {
+    return 'CAREERS_PAGE';
+  }
+  // Indeed currently uses the existing OTHER channel; its original URL remains on the application.
+  const channel = portal.id.toUpperCase();
+  return ['LINKEDIN', 'NAUKRI', 'WELLFOUND', 'INTERNSHALA', 'INSTAHYRE', 'CUTSHORT'].includes(
+    channel,
+  )
+    ? channel
+    : 'OTHER';
 }
 
 /** Own pairing, installation lifecycle and capture within existing owner transactions. */
@@ -101,7 +118,7 @@ export function createExtensionService({ db, captureService }) {
           schemaVersion: 1,
           ...input,
           captureSource: 'EXTENSION',
-          channel: 'CAREERS_PAGE',
+          channel: captureChannel(input.fields.jobUrl),
           connectionId: current.id,
           externalEventId: input.captureId,
           evidence: { type: 'USER_CONFIRMED' },
@@ -122,7 +139,10 @@ export function createExtensionService({ db, captureService }) {
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
-    return { installations: rows.map(publicInstallation) };
+    return {
+      installations: rows.map(publicInstallation),
+      platforms: platformRegistry.platforms.filter((entry) => entry.id !== 'local-fixture'),
+    };
   }
 
   /** Revoke one owned installation under the same lock used by captures. */

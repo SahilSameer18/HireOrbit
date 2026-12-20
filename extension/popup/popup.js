@@ -1,6 +1,16 @@
+import { createQueueView } from './queue-view.js';
+
 const element = (id) => document.getElementById(id);
 let busy = false;
 let targetPath = '/today';
+let currentCaptureId = null;
+let polling = false;
+const queueView = createQueueView({
+  send,
+  perform,
+  onOutcome: displayOutcome,
+  refresh: refreshQueue,
+});
 
 /** Exchange typed messages with our trusted background; credentials never enter this document. */
 async function send(message) {
@@ -33,11 +43,7 @@ async function perform(action) {
     await action();
     element('status').textContent = '';
   } catch (error) {
-    // An interrupted upload retains its receipt identity; surface Retry immediately.
-    const state = await send({ type: 'STATE' }).catch(() => null);
-    if (state?.pending) {
-      pendingView(state.pending);
-    }
+    await refreshQueue().catch(() => {});
     element('error').textContent = error.message;
     element('error').hidden = false;
     element('status').textContent = '';
@@ -49,21 +55,52 @@ async function perform(action) {
   }
 }
 
-// Pending fields never change during transport retries.
-function pendingView(pending) {
+/** Refresh only queue presentation; background retries must not overwrite a user's form. */
+async function refreshQueue() {
+  const state = await send({ type: 'STATE' });
+  queueView.render(state);
+  if (currentCaptureId && !element('pending').hidden) {
+    const item = state.queue.items.find((entry) => entry.capture.captureId === currentCaptureId);
+    if (item?.receipt) {
+      resultView({ ...item.receipt, kind: item.capture.kind, identity: item.capture.fields });
+    } else if (item) {
+      displayOutcome({
+        queued: true,
+        captureId: currentCaptureId,
+        state: state.needsReconnect ? 'RECONNECT' : item.state,
+        errorCode: state.needsReconnect ? 'RECONNECT' : item.errorCode,
+      });
+    } else {
+      element('pending-label').textContent =
+        'This capture is no longer in the local queue. Check HireOrbit before capturing it again.';
+      element('retry').hidden = true;
+    }
+  }
+  return state;
+}
+
+/** Distinguish a browser-local save from a durable server acknowledgement. */
+function displayOutcome(result) {
+  currentCaptureId = result.captureId;
+  if (!result.queued) {
+    resultView(result);
+    return;
+  }
   show('pending');
-  element('pending-label').textContent =
-    `${pending.capture.fields.company} · ${pending.capture.fields.roleTitle}`;
+  let message = 'Saved on this browser. It will retry when HireOrbit is available.';
+  if (result.state === 'RECONNECT') {
+    message = 'Reconnect through Connection settings below.';
+  } else if (result.state === 'FAILED') {
+    message = 'Saved on this browser. Automatic retries stopped; check the capture queue below.';
+  }
+  element('pending-label').textContent = message;
+  element('retry').hidden = ['RECONNECT', 'INVALID_INPUT', 'CONFLICT'].includes(result.errorCode);
 }
 
 /** Restore pending receipt checks before offering a new capture. */
 async function load() {
-  const state = await send({ type: 'STATE' });
-  element('connection-controls').hidden = !state.connected && !state.pending;
-  if (state.pending) {
-    pendingView(state.pending);
-    return;
-  }
+  currentCaptureId = null;
+  const state = await refreshQueue();
   if (!state.connected) {
     show('connect');
     return;
@@ -89,7 +126,10 @@ async function load() {
   }
   let note = 'Check the detected details before saving.';
   if (page.unavailable) {
-    note = 'Page reading unavailable. Enter the job details below.';
+    note = page.reason || 'Page reading unavailable. Enter the job details below.';
+    if (page.platform) {
+      note = `${page.platform} · ${note}`;
+    }
   } else if (page.multiple) {
     note = 'Multiple jobs found. Enter the one you want to capture.';
   }
@@ -110,7 +150,6 @@ function resultView(result) {
     title = 'Already recorded';
   }
   element('result-title').textContent = title;
-
   let description = 'Your capture is safely stored in HireOrbit.';
   if (result.identity) {
     description = `${result.identity.company} · ${result.identity.roleTitle}`;
@@ -119,7 +158,6 @@ function resultView(result) {
     description = 'Check the possible match in your Review queue.';
   }
   element('result-description').textContent = description;
-
   targetPath = '/today';
   if (review) {
     targetPath = '/review';
@@ -139,30 +177,42 @@ element('pair-form').addEventListener('submit', (event) => {
     await load();
   });
 });
+
 element('capture-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const fields = Object.fromEntries(new FormData(event.currentTarget));
-  perform(async () =>
-    resultView(await send({ type: 'CAPTURE', kind: event.submitter.value, fields })),
-  );
+  perform(async () => {
+    displayOutcome(await send({ type: 'CAPTURE', kind: event.submitter.value, fields }));
+    await refreshQueue();
+  });
 });
+
 element('retry').addEventListener('click', () =>
-  perform(async () => resultView(await send({ type: 'RETRY' }))),
+  perform(async () => {
+    displayOutcome(await send({ type: 'RETRY', captureId: currentCaptureId }));
+    await refreshQueue();
+  }),
 );
+
 element('back').addEventListener('click', () => perform(load));
+
 element('today').addEventListener('click', () =>
   perform(() => send({ type: 'OPEN', path: '/today' })),
 );
+
 element('home').addEventListener('click', (event) => {
   event.preventDefault();
   perform(() => send({ type: 'OPEN', path: '/today' }));
 });
+
 element('settings').addEventListener('click', () =>
   perform(() => send({ type: 'OPEN', path: '/settings/coverage' })),
 );
+
 element('open-result').addEventListener('click', () =>
   perform(() => send({ type: 'OPEN', path: targetPath })),
 );
+
 element('disconnect').addEventListener('click', () =>
   perform(async () => {
     await send({
@@ -173,4 +223,34 @@ element('disconnect').addEventListener('click', () =>
     await load();
   }),
 );
+
+element('queued-back').addEventListener('click', () => perform(load));
+
+element('export-queue').addEventListener('click', () =>
+  perform(async () => {
+    const data = await send({ type: 'EXPORT' });
+    const url = URL.createObjectURL(
+      new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }),
+    );
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'hireorbit-captures.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }),
+);
+// This timer updates presentation only; durable scheduling belongs to worker alarms.
+setInterval(async () => {
+  if (busy || polling || document.hidden) {
+    return;
+  }
+  polling = true;
+  try {
+    await refreshQueue();
+  } catch {
+    element('status').textContent = 'Queue status unavailable. Reopen the popup.';
+  } finally {
+    polling = false;
+  }
+}, 3000);
 perform(load);

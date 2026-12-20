@@ -1,0 +1,25 @@
+{
+  "description": "Synthetic route/state inputs. No real portal HTML or account data.",
+  "states": [
+    {
+      "path": "/jobs/42",
+      "state": "listing"
+    },
+    {
+      "path": "/jobs/42/apply",
+      "state": "apply-click"
+    },
+    {
+      "path": "/jobs/42/success",
+      "state": "success-banner"
+    },
+    {
+      "path": "/jobs/42/failure",
+      "state": "failed-submit"
+    },
+    {
+      "path": "/changed-layout",
+      "state": "unknown-layout"
+    }
+  ]
+}

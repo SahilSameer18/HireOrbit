@@ -1,93 +1,175 @@
-import { API_ORIGIN, APP_ORIGIN, READABLE_ORIGINS } from '../config.js';
+import { APP_ORIGIN } from '../config.js';
 import { readOpportunity, buildCapture, safeJobUrl } from '../capture/reader.js';
+import { canReadPage, assistedOpportunity } from '../adapters/capabilities.js';
+import { createCaptureQueue } from './queue.js';
+import { requestApi, TransportError } from './transport.js';
 
-// Serialize local credential and in-flight capture transitions across popup messages.
-let operations = Promise.resolve();
-const storageReady = chrome.storage.local.setAccessLevel({
-  accessLevel: 'TRUSTED_CONTEXTS',
-});
+const queue = createCaptureQueue({ storage: chrome.storage.local });
+const ALARM = 'hireorbit-capture-recovery';
+const storageReady = chrome.storage.local.setAccessLevel({ accessLevel: 'TRUSTED_CONTEXTS' });
+let processing = null;
+let controls = Promise.resolve();
 
-/** Call only the configured API without cookies, redirects, or sensitive error output. */
-async function api(path, body, token) {
-  let response;
-  try {
-    response = await fetch(`${API_ORIGIN}/api/v1${path}`, {
-      method: body ? 'POST' : 'GET',
-      credentials: 'omit',
-      redirect: 'error',
-      signal: AbortSignal.timeout(15000),
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-  } catch {
-    throw new Error(
-      path === '/extension/pair'
-        ? 'Could not connect. Check HireOrbit is running and try again.'
-        : 'Connection interrupted. Retry this capture to check its receipt.',
-    );
-  }
-  const result = await response.json().catch(() => null);
-  if (!response.ok) {
-    if (response.status === 401) {
-      throw new Error(
-        path === '/extension/pair'
-          ? 'Enter a new pairing code from HireOrbit Settings.'
-          : 'Reconnect this browser in HireOrbit Settings.',
-      );
-    }
-    if (response.status === 429) {
-      throw new Error('Too many requests. Wait before trying again.');
-    }
-    throw new Error(
-      response.status === 409
-        ? 'This capture changed. Check HireOrbit before trying again.'
-        : 'Could not complete the request. Check the details and try again.',
-    );
-  }
-  if (!result) {
-    throw new Error('The server response was incomplete. Retry to check the receipt.');
-  }
-  return result;
+/** Ensure pending work has a future wake-up even if the current worker is terminated. */
+async function schedule() {
+  const state = await queue.snapshot();
+  const times = state.items
+    .filter(
+      (item) =>
+        ['PENDING', 'UPLOADING'].includes(item.state) &&
+        item.installationId !== state.blockedInstallationId,
+    )
+    .map((item) => (item.state === 'UPLOADING' ? item.leaseUntil : item.nextAttemptAt));
+  // Maintenance also enforces retention for paused work and acknowledged receipts.
+  const next = times.length
+    ? Math.max(state.throttleUntil, Math.min(...times))
+    : Date.now() + 3600000;
+  await chrome.alarms.create(ALARM, { when: Math.max(Date.now() + 60000, next) });
 }
 
-/** Route messages exclusively from our popup, never from web pages or content scripts. */
+/** Run bounded uploads outside queue mutation locks; claims fence every result commit. */
+function drain(limit = 3) {
+  if (processing) {
+    return processing;
+  }
+  processing = (async () => {
+    await storageReady;
+    for (let count = 0; count < limit; count++) {
+      const { credential } = await chrome.storage.local.get('credential');
+      if (!credential) {
+        break;
+      }
+      const item = await queue.claim(credential.id);
+      if (!item) {
+        break;
+      }
+      // Persist a recovery alarm before I/O, including a server-commit/client-shutdown gap.
+      await schedule();
+      try {
+        const receipt = await requestApi('/extension/capture', item.capture, credential.token);
+        if (
+          receipt.captureId !== item.capture.captureId ||
+          !['COMMITTED', 'NEEDS_REVIEW'].includes(receipt.state)
+        ) {
+          throw new TransportError('No durable receipt confirmed.', 'RECEIPT_UNKNOWN', true);
+        }
+        await queue.settle(item.capture.captureId, item.claim, { receipt });
+      } catch (error) {
+        if (!(error instanceof TransportError)) {
+          throw error;
+        }
+        await queue.settle(item.capture.captureId, item.claim, error);
+        if (error.retryable || error.code === 'RECONNECT') {
+          break;
+        }
+      }
+    }
+  })().finally(async () => {
+    processing = null;
+    await schedule();
+  });
+  return processing;
+}
+
+/** Reveal only queue metadata/receipts to the popup, never installation tokens. */
+async function publicState() {
+  const state = await queue.snapshot();
+  const { credential } = await chrome.storage.local.get('credential');
+  return {
+    connected: Boolean(credential),
+    needsReconnect: Boolean(credential && state.blockedInstallationId === credential.id),
+    queue: state,
+  };
+}
+
+/** Serialize credential transitions without holding a queue lock during network requests. */
+function control(operation) {
+  const next = controls.then(operation);
+  controls = next.catch(() => {});
+  return next;
+}
+
+/** Read only an allowed active page; navigation cannot combine different opportunities. */
+async function readPage() {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+
+  try {
+    if (!safeJobUrl(tab?.url)) {
+      return { unavailable: true };
+    }
+  } catch {
+    return { unavailable: true };
+  }
+  if (!canReadPage(tab.url)) {
+    return assistedOpportunity(safeJobUrl(tab.url) || '');
+  }
+  let result;
+  let current;
+  let active;
+  try {
+    [result] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: readOpportunity,
+    });
+    current = await chrome.tabs.get(tab.id);
+    [active] = await chrome.tabs.query({ active: true, currentWindow: true });
+  } catch {
+    return { unavailable: true };
+  }
+  if (active?.id !== tab.id || current.url !== tab.url || result?.result?.pageUrl !== tab.url) {
+    throw new Error('The page changed. Reopen the popup to read the current job.');
+  }
+  return result.result;
+}
+
+/** Handle only explicit popup commands; pages cannot invoke capture or read credentials. */
 async function handle(message) {
   await storageReady;
-  const state = await chrome.storage.local.get(['credential', 'pending']);
-  if (message.type === 'STATE') {
-    return {
-      connected: Boolean(state.credential),
-      pending: state.pending || null,
-    };
+  if (!message || typeof message.type !== 'string') {
+    throw new Error('Unsupported extension action.');
   }
-  if (message.type === 'DISCONNECT') {
-    if (state.pending && message.discardPending !== true) {
-      throw new Error('Resolve the pending capture before disconnecting.');
+  if (message.type === 'STATE' || message.type === 'EXPORT') {
+    const state = await publicState();
+    if (message.type === 'EXPORT') {
+      return {
+        version: 1,
+        exportedAt: new Date().toISOString(),
+        items: state.queue.items,
+        expiredCount: state.queue.expiredCount,
+      };
     }
-    await chrome.storage.local.remove(['credential', 'pending']);
-    return {};
+    return state;
   }
-  if (message.type === 'PAIR') {
-    if (state.pending) {
-      throw new Error('Resolve the pending capture before pairing another account.');
-    }
-    if (!/^[A-Za-z0-9_-]{32}$/.test(message.code || '')) {
-      throw new Error('Enter the pairing code from Settings.');
-    }
-    const result = await api('/extension/pair', {
-      code: message.code,
-      name: 'Desktop browser',
+  if (message.type === 'PAIR' || message.type === 'DISCONNECT') {
+    return control(async () => {
+      const state = await queue.snapshot();
+      if (message.type === 'DISCONNECT') {
+        await queue.clear(message.discardPending);
+        await chrome.storage.local.remove('credential');
+        return {};
+      }
+      if (state.items.some((item) => !['SYNCED', 'NEEDS_REVIEW'].includes(item.state))) {
+        throw new Error(
+          'Resolve or export and discard pending captures before pairing another account.',
+        );
+      }
+      if (!/^[A-Za-z0-9_-]{32}$/.test(message.code || '')) {
+        throw new Error('Enter the pairing code from Settings.');
+      }
+      const paired = await requestApi('/extension/pair', {
+        code: message.code,
+        name: 'Desktop browser',
+      });
+      if (typeof paired.token !== 'string' || !paired.installation?.id) {
+        throw new Error('Pairing response was incomplete.');
+      }
+      await queue.clear(false);
+      await chrome.storage.local.set({
+        credential: { token: paired.token, id: paired.installation.id },
+      });
+      await schedule();
+      return { connected: true };
     });
-    if (!result.token || !result.installation?.id) {
-      throw new Error('Pairing response was incomplete.');
-    }
-    await chrome.storage.local.set({
-      credential: { token: result.token, id: result.installation.id },
-    });
-    return { connected: true };
   }
   if (message.type === 'OPEN') {
     const path =
@@ -99,71 +181,38 @@ async function handle(message) {
     return {};
   }
   if (message.type === 'READ') {
-    const [tab] = await chrome.tabs.query({
-      active: true,
-      currentWindow: true,
-    });
-    let origin;
-    try {
-      origin = new URL(tab?.url).origin;
-    } catch {
-      return { unavailable: true };
-    }
-    if (!READABLE_ORIGINS.includes(origin)) {
-      return { unavailable: true, fields: { jobUrl: safeJobUrl(tab.url) || '' } };
-    }
-    let result;
-    let current;
-    let active;
-    try {
-      [result] = await chrome.scripting.executeScript({
-        target: { tabId: tab.id },
-        func: readOpportunity,
-      });
-      current = await chrome.tabs.get(tab.id);
-      [active] = await chrome.tabs.query({ active: true, currentWindow: true });
-    } catch {
-      return { unavailable: true };
-    }
-    if (active?.id !== tab.id || current.url !== tab.url || result?.result?.pageUrl !== tab.url) {
-      throw new Error('The page changed. Open the popup again to read the current job.');
-    }
-    return result.result;
+    return readPage();
+  }
+  if (message.type === 'DISCARD') {
+    await queue.discard(message.captureId, message.confirmed);
+    await schedule();
+    return publicState();
   }
   if (message.type === 'CAPTURE' || message.type === 'RETRY') {
-    if (!state.credential) {
-      throw new Error('Connect this browser first.');
+    const id = await control(async () => {
+      const { credential } = await chrome.storage.local.get('credential');
+      if (!credential) {
+        throw new Error('Connect this browser first.');
+      }
+      if (message.type === 'RETRY') {
+        await queue.retry(message.captureId, credential.id);
+        return message.captureId;
+      }
+      const capture = buildCapture(message.fields || {}, message.kind);
+      const item = await queue.enqueue(capture, credential.id);
+      await schedule();
+      return item.capture.captureId;
+    });
+    await drain(1);
+    const state = await publicState();
+    const item = state.queue.items.find((entry) => entry.capture.captureId === id);
+    if (!item) {
+      return { queued: true, captureId: id };
     }
-    if (message.type === 'RETRY' && !state.pending) {
-      throw new Error('No pending capture. Reopen the popup to capture this job.');
+    if (item.receipt) {
+      return { ...item.receipt, kind: item.capture.kind, identity: item.capture.fields };
     }
-    const pending = state.pending || {
-      installationId: state.credential.id,
-      capture: buildCapture(message.fields, message.kind),
-    };
-    if (pending.installationId !== state.credential.id) {
-      throw new Error('This pending capture belongs to another installation.');
-    }
-    if (state.pending && message.type !== 'RETRY') {
-      throw new Error('Retry the pending capture before adding another.');
-    }
-    await chrome.storage.local.set({ pending });
-    const result = await api('/extension/capture', pending.capture, state.credential.token);
-    if (
-      result.captureId !== pending.capture.captureId ||
-      !['COMMITTED', 'NEEDS_REVIEW'].includes(result.state)
-    ) {
-      throw new Error('No durable receipt confirmed. Retry to check its status.');
-    }
-    await chrome.storage.local.remove('pending');
-    return {
-      ...result,
-      kind: pending.capture.kind,
-      identity: {
-        company: pending.capture.fields.company,
-        roleTitle: pending.capture.fields.roleTitle,
-      },
-    };
+    return { queued: true, captureId: id, state: item.state, errorCode: item.errorCode };
   }
   throw new Error('Unsupported extension action.');
 }
@@ -177,35 +226,46 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     sendResponse({ error: 'Untrusted extension context.' });
     return false;
   }
-  const operation = operations.then(() => handle(message));
-  operations = operation.catch(() => {});
-  operation.then(
+  handle(message).then(
     (result) => sendResponse({ result }),
     (error) => {
-      const safe = [
+      const prefixes = [
         'Connect',
         'Reconnect',
         'Enter',
         'Choose',
         'Keep',
-        'Retry',
-        'This pending',
+        'Queue',
         'Resolve',
+        'Confirm',
+        'This capture',
+        'No pending',
         'The page',
         'Too many',
         'Could not',
         'Connection interrupted',
         'No durable',
-        'No pending',
-        'This capture',
         'Pairing response',
-        'The server',
+        'HireOrbit',
       ];
-      const message = safe.some((prefix) => error.message?.startsWith(prefix))
-        ? error.message
-        : 'The action could not finish. Reopen the popup and retry.';
-      sendResponse({ error: message });
+      const safe = prefixes.some((prefix) => error.message?.startsWith(prefix));
+      sendResponse({
+        error: safe
+          ? error.message
+          : 'The action could not finish. Reopen the popup and check the queue.',
+      });
     },
   );
   return true;
 });
+
+// Register listeners synchronously. Worker globals are disposable; persisted claims are authoritative.
+const wake = () => drain().catch(() => {});
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === ALARM) {
+    return wake();
+  }
+});
+chrome.runtime.onStartup.addListener(wake);
+chrome.runtime.onInstalled.addListener(wake);
+wake();

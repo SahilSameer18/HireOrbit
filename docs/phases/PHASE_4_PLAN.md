@@ -3,9 +3,9 @@
 Canonical specification [master plan](../plan/HIREORBIT_MASTER_PLAN_V4_2.md), sections 5, 13, 14, 16 and Phase 4 of section 17.
 Previous phase [Phase 3](PHASE_3_PLAN.md). Supporting references [folder structure](../FOLDER_STRUCTURE.md) and [DEVLOG](../DEVLOG.md).
 
-**Status — 4.1 and 4.2 implemented and verified locally, including actual unpacked Edge pairing, fixture extraction, Saved→Applied capture and revocation. 4.3–4.6 remain unstarted; their broader queue/restart/portal/release gates remain open.**
+**Status — 4.1–4.2 verified locally in unpacked Edge. 4.3 persistent queue and 4.4 assisted portal capture are implemented and pass automated checks. Native 0.2.0 update/queue walkthrough and real worker/browser restart gates remain open; see the pending checklist below. 4.5–4.6 remain open. Nothing is deployed.**
 
-The six subphases below capture the discussed implementation sequence. The popup uses the approved pearl/ink theme and bundled Aspekta font. The first portal is undecided. The job-description snapshot remains optional P1 and requires a scope decision before 4.5 implementation.
+The six subphases retain the approved pearl/ink theme and bundled Aspekta. The owner selected **assisted capture**: open the popup, verify or enter details, explicitly confirm Saved/Applied. Real portal extraction and automatic confirmation are outside this delivery. The optional P1 job-description snapshot still requires a decision before 4.5.
 
 ## Outcome and boundaries
 
@@ -73,31 +73,44 @@ Automated backend/reader/worker checks cover the items below. The real unpacked 
 6. Preserve account/installation ownership on queued items. Re-pairing to a different account must never upload the previous owner's pending captures automatically. Define discard/export/reconnect behavior before clearing credentials.
 7. Provide an expandable queue with recognizable company/role, disposition and appropriate retry/reconnect action. Preserve the UUID for transport retries. Editing a rejected capture requires defined revision/identity semantics.
 
-### Exit checks
+### Delivered behavior and limits
 
-- [ ] Popup close, worker termination, browser restart and connection loss preserve pending captures.
-- [ ] Server acceptance followed by a client timeout resolves to the original receipt on retry.
-- [ ] Rapid clicks, concurrent wake-ups, partial failures and queue limits do not lose or duplicate captures.
-- [ ] Expired/revoked credentials and changed accounts cannot silently redirect queued data.
-
-## 4.4 — Capability registry and first portal adapter
-
-### Implementation
-
-1. Select one portal based on actual usage and review its permitted behavior. Record the decision and evidence before enabling an adapter.
-2. Maintain the canonical platform-capabilities.json under server/src/config/ and copy it into the extension through its build. Record host, mode, policy URL, review date, adapter version and fixture references.
-3. Implement the master adapter interface for URL matching, opportunity extraction and confirmation evidence. Support DISABLED, USER_INITIATED and AUTO_CONFIRMED modes.
-4. Build sanitized listing/success/failure/layout-change fixtures. Bind success to known job identity. Debounce repeated DOM signals and bound observers across navigation.
-5. Request optional host permission when the user enables that adapter. Reflect denied/revoked permissions and browser availability in source health.
-6. Wire capability and installation health into Coverage without inferring missed-event counts from silence.
+- Versioned local queue persists before upload; claim fencing and serialized mutations protect concurrent popup/alarm operations. Network I/O does not hold the mutation lock. Legacy one-item pending storage migrates idempotently.
+- At most 100 entries and 1 MiB serialized queue. Capacity/storage failures reject new work visibly without erasing existing entries. Pending payloads expire after seven days; acknowledged receipts after 24 hours. Cleanup runs on worker/UI/alarm wake, not while the browser is fully closed. Expiry notices warn that server status may be uncertain.
+- Claims expire after 60 seconds. Up to eight automatic attempts use exponential jittered backoff (starting around one minute), respect Retry-After and share rate-limit cooldown. Startup/installation/alarm wakes rebuild recovery scheduling. Browser suspension may delay alarms.
+- Stable UUID and immutable fields survive transport retries. A matching COMMITTED/NEEDS_REVIEW receipt is required for server success. Unknown network outcomes remain local pending work.
+- Authentication failure pauses the installation. Re-pairing requires resolving or explicitly discarding pending work; old work cannot move into another account. JSON export excludes credentials. Rejected/conflicting payload correction requires checking HireOrbit, exporting/discarding, then a new explicit capture; no uncertain payload is silently edited.
+- Expandable queue shows company/role, status, retry, receipt links and confirmed removal. Polling refreshes presentation without overwriting form inputs or writing unchanged storage. Rapid identical unresolved captures within 60 seconds coalesce; Saved and Applied remain distinct.
 
 ### Exit checks
 
-- [ ] Listing views, Apply clicks and failed submissions never become automatic applied events.
-- [ ] Repeated confirmation signals produce one semantic capture.
-- [ ] Missing identity or ambiguous success produces an appropriate exception or assisted flow.
-- [ ] One real permitted site is validated, or assisted capture is explicitly recorded as the delivered mode.
-- [ ] Registry changes cannot silently enable automatic observation on unknown hosts.
+- [x] Automated worker-module recreation and persisted-queue recovery pass with mocked Chrome APIs.
+- [x] Server acceptance/client-response loss preserves the original UUID and resolves one receipt in deterministic tests; backend idempotency integration checks pass separately.
+- [x] Concurrent enqueue/claims, stale responses, storage errors, retry limits, capacity and retention tests pass.
+- [x] Revoked credentials, installation binding, reconnect and explicit discard prevent silent account transfer.
+- [ ] Native 0.2.0 popup close/reopen, offline multi-item capture, worker termination and full browser restart verified end to end.
+
+## 4.4 — Capability registry and assisted portal capture
+
+### Delivered scope (owner decision)
+
+1. One canonical `server/src/config/platform-capabilities.json` records exact hosts, policy source/review date/status, mode, delivered mode, adapter version and synthetic fixture references. The build includes its data in the extension; the server exposes the same portal inventory to authenticated Coverage.
+2. Indeed, Instahyre, Naukri, Wellfound, LinkedIn, Cutshort and Internshala use **manual entry plus the safe current browser URL**. No real portal receives DOM injection, observers or automatic submission detection. Unknown sites use the same fallback.
+3. Policy review records restrictions where verified and UNVERIFIED where first-party terms/access authorization could not be established. This is no claim of complete legal review or automatic portal coverage. Only the owned `http://localhost:4174` fixture permits user-initiated JSON-LD reading.
+4. Registry/build guards fail closed: changing registry modes cannot silently turn on real-site reading or automatic observation. There are no optional portal host permissions to request or observer/debounce scaffolds to maintain in this assisted scope.
+5. Synthetic listing, Apply-click, success, failure and layout-change states across all seven hosts verify that none creates submission evidence. Only explicit Saved/Applied commands construct capture events.
+6. Coverage shows portal capture modes and policy status independently from installation expiry/revocation. A paired browser does not establish healthy continuous observation. Server source attribution uses exact registered URL hosts; Indeed uses existing OTHER rather than an unplanned schema change.
+
+### Exit checks
+
+- [x] Listing views, Apply clicks and failed submissions never become automatic Applied events.
+- [x] Explicit capture retries preserve one identity; rapid repeated pending actions coalesce.
+- [x] Missing/ambiguous page identity falls back to editable manual fields; no invented success.
+- [x] Assisted capture is explicitly recorded as the delivered mode for all seven portals.
+- [x] Registry changes cannot silently enable observation or reading on unknown/real hosts.
+- [ ] Native 0.2.0 popup manual-entry and Coverage walkthrough checked after manifest reload.
+
+Automatic adapter extraction/confirmation, optional portal permissions and live site observer validation are **deferred by the assisted-capture scope decision**, not marked as implemented.
 
 ## 4.5 — Optional single saved job description
 
@@ -171,7 +184,7 @@ Expose Open Today when connected. Avoid automatic mode switches and success labe
 - extension/manifest.json defines permissions and entry points.
 - extension/background/ owns authenticated transport, persistent queue and message routing.
 - extension/capture/ owns bounded extraction and validated capture construction.
-- extension/adapters/ owns permitted host-specific extraction/confirmation.
+- extension/adapters/ owns exact-host capability checks and assisted fallback; no real portal reader is enabled.
 - extension/popup/ owns presentation and user actions.
 - extension/shared/ holds concrete shared contracts/helpers when needed.
 - server/src/modules/integrations/extension/ owns installation pairing, credentials and capture boundary adapters with the existing routes/controller/service/validation separation.
@@ -179,12 +192,12 @@ Expose Open Today when connected. Avoid automatic mode switches and success labe
 
 ## Decisions before implementation
 
-- [ ] Select the first portal after the usage and permission review.
+- [x] Owner chose assisted capture for seven portals; no first automatic adapter is enabled.
 - [ ] Confirm whether the P1 snapshot is included in this phase.
 - [x] Finalize popup action wording and optional-field expansion against the mockups.
 - [x] Specify pairing issuance/redemption, installation status and queue ownership/retention contracts in 4.1.
 
-## Delivered contract — 4.1 and 4.2
+## Initial contract — 4.1 and 4.2 (queue superseded by 4.3 above)
 
 - Authenticated `POST /integrations/extension/pairing` requires CSRF and returns a ten-minute, one-time code. Issuing a new code supersedes earlier unused owner codes. Redemption also checks the issuing session.
 - `POST /extension/pair` returns a 90-day opaque installation token once. Only its hash is persisted server-side. The bearer credential permits `POST /extension/capture` and `GET /extension/status`; it cannot authenticate workspace routes.
@@ -196,10 +209,23 @@ Expose Open Today when connected. Avoid automatic mode switches and success labe
 - Reader bounds JSON-LD parsing and rejects conflicting postings into manual correction; it preserves the current job URL rather than trusting arbitrary canonical links. Optional fields remain editable. Navigation/tab-change checks prevent combining identities. No job-description snapshot is implemented.
 - Popup states include Connect, reading geometry, editable capture, validation, Saved, Applied, duplicate/Review receipts, retained upload and explicit disconnect/discard controls. Revocation invalidates upload authorization; the server cannot erase offline browser storage remotely. Local disconnect removes the browser credential; server revocation remains an explicit Settings action.
 
-Verification details and actual remaining gates are recorded in [DEVLOG](../DEVLOG.md). Local build/install/fixture instructions are in [README](../../README.md#browser-extension-local-phase-41--42).
+Verification details and actual remaining gates are recorded in [DEVLOG](../DEVLOG.md). Local build/install/fixture instructions are in [README](../../README.md#browser-extension-local-phase-41--44).
 
 ### Native Edge verification — 2026-12-20
 
 With explicit owner approval, loaded `extension/dist` through Edge’s Load unpacked control. Used an isolated synthetic account and real local API, without a transport mock. Settings issued the code; native popup paired and extracted the synthetic fixture. Saved created one application; reopening the popup and choosing I submitted updated the same application to Applied. Both Open application links resolved to the same record, whose history showed Listing saved and Application confirmed with Extension / User confirmed evidence. Database inspection confirmed exactly one Applied application and two captures.
 
 Settings showed the installation and successfully revoked it. The next native-popup upload was rejected with reconnect guidance and retained the pending capture. Closing/reopening the popup preserved it. Disconnect without explicit discard was blocked; explicit discard/disconnect returned the popup to Connect. Removed the synthetic owner and its records, leaving the extension installed and locally disconnected. Restored Developer mode to its previous off setting and closed test tabs. Full browser restart, worker-termination, automatic retry and live portal checks remain later-phase gates. Nothing was deployed or committed.
+
+
+## Pending native verification — 0.2.0
+
+Previous 0.1.0 pairing/Saved→Applied/revocation results remain historical evidence, not validation of the new queue. Reload attempts in Edge were interrupted by computer-use physical-Escape stop signals; no successful 0.2.0 manifest reload was observed. Per the owner's instruction, finish automated checks/docs and leave these gates explicit:
+
+1. Reload `extension/dist` in Edge; confirm version 0.2.0 and the alarms permission. Keep Developer mode on for the unpacked build (turning it off disabled this build during testing).
+2. Pair a synthetic account, verify pearl/Aspekta layout, keyboard/focus/scroll behavior and Coverage's seven manual portal entries. Check manual fields and safe URL fallback without injecting scripts on real portals.
+3. Stop only the local test backend, explicitly queue two distinct synthetic opportunities, close/reopen the popup and verify both remain. Check per-item retry, export download, confirmed removal and immutable correction guidance.
+4. Terminate/restart the native service worker and restart the browser; restore the backend and verify alarm recovery, durable receipt links and no duplicate application/event. Do not close unrelated unsaved user tabs to force this check.
+5. Exercise 429, revoked credentials and an accepted-but-lost response in the real runtime; verify queue text never claims server success or automatic retry after a terminal failure.
+
+These are verification limitations; 4.5 optional snapshots and 4.6 complete end-to-end/release checks remain separate future work. No deployment is authorized.

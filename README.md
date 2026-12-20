@@ -1,120 +1,199 @@
 # HireOrbit
 
+A personal, invite-only, zero-budget job search tracking and follow-up system built around explicit user control, durable event history, and optional low-risk integrations.
+
+[![CI](https://github.com/SahilSameer18/HireOrbit/actions/workflows/ci.yml/badge.svg)](https://github.com/SahilSameer18/HireOrbit/actions/workflows/ci.yml)
+![Node.js >= 24](https://img.shields.io/badge/node-%3E%3D24.0.0-339933)
+![Status: Local Development](https://img.shields.io/badge/status-local%20development-4a5568)
+
+[Documentation](#documentation) · [Quick Start](#quick-start) · [Architecture](#architecture) · [Report an Issue](https://github.com/SahilSameer18/HireOrbit/issues)
+
 > **You apply. HireOrbit tracks. You act when something needs attention.**
 
-Personal, invite-only, ₹0-budget job search tracking and follow-up system.
+## Table of Contents
 
-**Status:** Phase 1 & Phase 2 core implemented (open live Google/deployed cron gates); Phase 3 (Subphases 3.1–3.6) implemented and verified locally against Neon PostgreSQL (`123` backend tests, `15` client tests). Phase 4.1 pairing and Phase 4.2 reader/popup are implemented and verified through the actual unpacked Edge extension; Phase 4.3 queue and 4.4 assisted portal capture are implemented with automated verification; native 0.2.0 queue/restart checks and 4.5–4.6 remain open. Hosted webhook/cron/closed-browser checks remain deferred.
+- [Overview](#overview)
+- [Features](#features)
+- [Quick Start](#quick-start)
+- [Architecture](#architecture)
+- [Configuration](#configuration)
+- [Usage](#usage)
+- [API Overview](#api-overview)
+- [Project Structure](#project-structure)
+- [Development & Testing](#development--testing)
+- [Deployment](#deployment)
+- [Security Model](#security-model)
+- [Troubleshooting](#troubleshooting)
+- [Status, Limitations & Roadmap](#status-limitations--roadmap)
+- [Documentation](#documentation)
+- [License & Maintainer](#license--maintainer)
 
-## Documentation
-- Master plan: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
-- Phase 1 plan (6 subphases): [docs/phases/PHASE_1_PLAN.md](docs/phases/PHASE_1_PLAN.md)
-- Phase 2 plan and open verification gates: [docs/phases/PHASE_2_PLAN.md](docs/phases/PHASE_2_PLAN.md)
-- Phase 3 plan (6 subphases; local 3.1–3.6 verified, hosted checks deferred): [docs/phases/PHASE_3_PLAN.md](docs/phases/PHASE_3_PLAN.md)
-- Phase 4 extension plan (4.1–4.4 implementation and remaining gates): [docs/phases/PHASE_4_PLAN.md](docs/phases/PHASE_4_PLAN.md)
-- Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
-- Target folder structure: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
-- Phase 0 spikes: [spikes/README.md](spikes/README.md)
+## Overview
 
-## Local Development
+Job searches fragment quickly across job portals, direct recruiter emails, cold outreach, and manual notes. HireOrbit centralizes that workflow into one private PostgreSQL-backed workspace without requiring paid APIs, scraping accounts, or granting outbound email permissions.
 
-### Server (`http://localhost:3000`)
+Every core action preserves an explicit audit trail and ownership boundary. Manual tracking works completely standalone—Gmail, Telegram, and the browser extension are all optional layers that can stay disabled or disconnected without interrupting the main workspace.
+
+Core product invariants:
+
+- **No outbound sending:** Gmail integration requests `gmail.readonly` only; static checks block send/compose/modify scopes and APIs.
+- **No raw email persistence:** Email parsing extracts structured events and dates transiently in memory and stores only minimal metadata and dedup receipts.
+- **Explicit confirmation:** Viewing a job page or clicking a portal's Apply link never records a submission; ambiguous captures route to a review queue instead of silently merging records.
+- **Zero-budget architecture:** Runs locally or on free-tier PostgreSQL (Neon), optional free-tier Bot API (Telegram), and optional Cloudflare Cron triggers.
+
+## Features
+
+### Implemented (Verified Locally)
+
+- **Invite-only accounts:** Argon2id password hashing, HttpOnly session cookies, CSRF + Origin enforcement, CLI-generated single-use invites, JSON data export, and reauthenticated account deletion.
+- **Core tracking & lifecycle:** Applications, contacts, touchpoints, typed lifecycle events (`LISTING_SAVED`, `APPLICATION_CONFIRMED`, `INTERVIEW_INVITED`, `FOLLOWUP_SENT`, etc.), owner-confirmed company aliases, soft-archive, and version-checked undo.
+- **Review queue & matching:** Strong/weak identity matching, urgent-first cursor-paginated review queue (`NEW`, `ATTACH`, `IGNORE`), and generation-fenced task reconciliation.
+- **Tasks & Guardian policies:** Today agenda grouped by actual deadlines (keeping date-only deadlines distinct from instants), snoozing without hiding overdue deadlines, quiet hours, urgent deadline warnings, cold/portal/post-interview follow-up cadences, and `promisedDate` precedence.
+- **Notification outbox & history:** Transactional dual-channel (`IN_APP` + optional `TELEGRAM`) outbox with `SKIP LOCKED` claims, lease fencing, retries/`DEAD_LETTER`, cursor-paginated Alerts drawer, independent mark-read state, and versioned task corrections.
+- **Optional Gmail adapter (`GMAIL_ENABLED=true`):** PKCE OAuth with AES-256-GCM context-bound token vault, incremental/backfill sync jobs, OIDC-verified Pub/Sub wake-ups, `SHADOW`-default recognition rules with kill switches, and multi-role conversation request tracking.
+- **Optional Telegram bot (`TELEGRAM_ENABLED=true`):** 10-minute hashed `/start` pairing, secret-header webhook verification, `GENERIC` (default) vs. `MINIMAL_DETAILS` privacy modes, commands (`/today`, `/followups`, `/interviews`, `/review`, `/status`, `/sync`, `/help`), daily briefings, and replay-safe `BotAction` inline callbacks.
+- **Browser extension (`0.2.0`, local unpacked MV3):** Scoped 90-day installation tokens, user-confirmed Saved/Applied capture, persistent multi-item queue with fenced claims and backoff, JSON queue export, and a 7-portal assisted capability registry (no real-site scraping or passive observers).
+
+### Planned / Deferred
+
+- **Hosted verification:** Public HTTPS deployment, live Google OAuth/Pub/Sub round-trip, deployed Cloudflare Cron execution, live Telegram webhook delivery, and closed-browser real-phone verification.
+- **Native extension `0.2.0` checks:** Reloading `0.2.0` unpacked in Edge with `alarms` permission, multi-item outage/restart drills, and `429`/revoked/lost-response runtime checks.
+- **Upcoming roadmap:** Optional single job-description snapshot (`ApplicationSnapshot`), mobile quick-paste / Telegram `/capture` / optional PWA & ICS export, reconciliation improvements, and basic analytics.
+
+## Quick Start
+
+### Prerequisites
+
+- **Node.js `>= 24.0.0`** and **npm**
+- **PostgreSQL database** (local PostgreSQL or a free [Neon](https://neon.tech/) project)
+- **Git**
+
+### 1. Clone and configure the server
+
 ```powershell
-cd server
+git clone https://github.com/SahilSameer18/HireOrbit.git
+cd HireOrbit/server
 npm ci
-Copy-Item .env.example .env   # add Neon DATABASE_URL (pooled) & DIRECT_URL (direct)
+Copy-Item .env.example .env
+```
+
+Edit `server/.env` and set at least `DATABASE_URL` and `DIRECT_URL` (for Neon, pooled and direct connection strings respectively). Leave `GMAIL_ENABLED=false`, `TELEGRAM_ENABLED=false`, and `SCHEDULER_ENABLED=false` for the standalone workspace.
+
+### 2. Run migrations and generate Prisma client
+
+```powershell
+npx prisma migrate deploy
 npx prisma generate
+```
+
+### 3. Create your first invite and start the backend
+
+From the repository root:
+
+```powershell
+node scripts/create-invite.mjs --email you@example.com --days 7
+cd server
 npm run dev
 ```
+
+Verify the server is up:
+
 - Liveness: `GET http://localhost:3000/api/v1/health`
-- Readiness (checks DB if configured): `GET http://localhost:3000/api/v1/ready`
-- Migrations: `npm run prisma:migrate` (dev) / `npm run prisma:deploy` (prod)
-- Tests: `npm test` (`node --test`). Database integration tests use the configured
-  `DATABASE_URL` and create/delete uniquely named test records; use a dedicated
-  test database. Without a database URL they skip locally. Set `REQUIRE_DB_TESTS=1`
-  to fail instead of skipping; CI enables this with disposable PostgreSQL.
-- Previous full baseline (Phase 4.1/4.2): 125 backend tests passed against configured PostgreSQL with zero skips using `node --test --test-concurrency=2`; 15 client tests and 4 extension tests passed. Client/extension builds, lint, formatting, static checks, 30 synthetic parser fixtures and Prisma validation/status (`7` migrations) passed. Unbounded parallel backend testing hit Phase 3 transaction timeouts; those suites passed independently and the full bounded rerun passed. Actual unpacked Edge pairing, fixture extraction, Saved→Applied, application links, revocation and pending-discard flow passed after explicit installation approval. Live Google/Telegram webhook hosting and deployed cron execution remain unverified externally. Hosting remains deferred by the owner.
-- Gmail spike tests (from repository root): `node --test spikes/gmail-scope/check-gmail.test.mjs`.
-- Telegram feasibility spike: see [commands and verification limits](spikes/README.md#telegram-commands-repository-root). Runs separately with application Telegram disabled; production delivery remains planned.
+- Readiness (checks DB): `GET http://localhost:3000/api/v1/ready`
 
-Proxy trust is disabled by default. When deploying behind a reverse proxy, set
-`TRUST_PROXY` to its actual comma-separated IP addresses or CIDR ranges. Avoid
-broad ranges: trusted proxies must overwrite forwarded headers, and the app
-must not be directly reachable through a trusted address by untrusted clients.
+### 4. Start the frontend
 
-Set `APP_ORIGIN` to the exact browser-facing application origin (for example,
-`http://localhost:5173` locally or your HTTPS deployment origin). Requests do not
-implicitly gain origin trust from their `Host` header.
+In a second terminal:
 
-### Backend Layout
-
-Feature routes, controllers, services, validation, and auth-specific helpers live
-under `server/src/modules/`. Routes register endpoints; `app.js` constructs and
-injects dependencies. Session/CSRF middleware are separate, and health handlers
-live in `observability/health.controller.js`. See [engineering rules](AGENTS.md)
-and [folder structure](docs/FOLDER_STRUCTURE.md).
-
-### Client (`http://localhost:5173`)
 ```powershell
 cd client
 npm ci
 npm run dev
 ```
-Vite proxies `/api/*` requests to `http://localhost:3000`. Keep both development
-servers running. Run `npm test`, `npm run lint`, `npm run build`, and
-`npm run format:check` in `client/` to verify. Use `npm run format` to format source
-and tests.
 
-Open `/login` for existing accounts or `/invite` to accept a CLI-created invitation.
-The invitation form accepts the generated code and matching email; no public
-signup or social sign-in is implemented. An optional `/invite?token=...` link is
-read once and its token removed from the visible URL.
+Open `http://localhost:5173/invite`, accept your generated invite code with the matching email, and sign in. Vite proxies `/api/*` requests to `http://localhost:3000`.
 
-### Frontend Layout and Theme
+## Architecture
 
-- `components/layout/AppLayout.jsx` owns navigation and global capture;
-  `routes/AppRoutes.jsx` contains route declarations only.
-- `api/http.js` handles HTTP, CSRF, and structured errors. Shared React hooks live
-  in `hooks/`, providers in `context/`, and page/form implementations in `features/`.
-- Change semantic colours, font, radii, and motion in `src/styles/theme.css`.
-  Shared UI, auth artwork, and custom dropdown styles live in separate stylesheets.
-- Aspekta is bundled in `src/assets/fonts/` with its OFL license; it needs no external font
-  request. Radix Select supplies accessible menu behavior; React Router handles
-  navigation. No Three.js, Lenis, or GSAP runtime is required for this UI.
-- Today shows each task once beside pending captures. Applications include a
-  selected-row inspector and full history; Review compares captured evidence
-  with the proposed change before showing optional correction controls.
-- Coverage settings expose optional read-only Gmail connection, sync,
-  disconnect, and recognition rule disable controls when `GMAIL_ENABLED=true`,
-  and Today/Application detail surface open email requests. External browser
-  extension capture and notification delivery remain later phases; the UI
-  displays actual API capability and health rather than treating configuration
-  flags as working coverage.
-
-### Repository Static Checks, Holdout Report & Invites
-```powershell
-node scripts/static-checks.mjs
-node scripts/parser-report.mjs
-node scripts/create-invite.mjs --email friend@example.com --days 7
+```mermaid
+flowchart LR
+  Web["React Client<br/>(Vite, Tailwind v4)"] -->|Session + CSRF| API["Express 5 API<br/>(server/src/app.js)"]
+  Ext["MV3 Extension<br/>(extension/)"] -->|Bearer Install Token| API
+  API --> DB[("PostgreSQL / Neon<br/>(Prisma 7)")]
+  API --> Outbox["Job & Notification<br/>Outbox (SKIP LOCKED)"]
+  Outbox -->|Optional, readonly| Gmail["Gmail API<br/>(gmail.readonly)"]
+  Outbox -->|Optional| TG["Telegram Bot API<br/>(Private Chat)"]
+  Cron["Cloudflare Worker Cron<br/>(or local tick CLI)"] -->|HMAC + Nonce| API
 ```
 
-## Capture, Review, and Undo (Subphase 1.4)
+### Technology Stack
 
-Use Node.js 24 or later. Run the existing migrations on a fresh database before
-starting the server. No new schema migration or dependency was needed for 1.3–1.4.
-
-All endpoints below require a session cookie. Mutations also require the CSRF
-cookie plus the matching `X-CSRF-Token` returned by login/invite acceptance. Browser
-requests must use the configured `APP_ORIGIN`.
-
-| Method | Endpoint | Behavior |
+| Layer | Technology | Responsibility |
 |---|---|---|
-| POST | `/api/v1/capture` | `201` committed; `202` pending review; `200` duplicate acknowledgement; `409` conflicting reuse of event identity |
-| GET | `/api/v1/review?limit=50&cursor=...` | Pending owner-scoped exceptions, urgent first, with `nextCursor` |
-| POST | `/api/v1/review/:id/resolve` | Apply `NEW`, `ATTACH`, or `IGNORE` with `expectedVersion` |
-| POST | `/api/v1/audit/:id/undo` | Compensate an eligible change; reject stale versions/task edits with `409` |
+| Frontend | React 19, Vite 8, Tailwind CSS v4, React Router 7, Radix Select | Local-first Architectural / Aspekta UI with bundled Aspekta font |
+| Backend | Node.js 24+, Express 5, Zod 4, Pino, Helmet | Feature-based REST API, boundary validation, redaction, rate limits |
+| Database | PostgreSQL (Neon), Prisma 7 (`@prisma/adapter-pg`) | Owner-isolated records, advisory locks, migrations, job/outbox queues |
+| Auth & Crypto | Argon2id, `node:crypto` (SHA-256, AES-256-GCM) | Password hashing, opaque tokens, context-bound OAuth token vault |
+| Extension | Chrome/Edge Manifest V3 (vanilla ESM) | Assisted capture popup, persistent local queue, fixed-origin transport |
+| Scheduler | Cloudflare Worker Cron (`scheduler/worker.mjs`) / local CLI | Signed HMAC-SHA256 periodic tick calling `/api/v1/internal/jobs/tick` |
+| Testing & CI | `node --test`, Supertest, `oxlint`, Prettier, GitHub Actions | Unit, Neon integration, static security, and parser holdout checks |
 
-Example manual capture body (use a new UUID for each distinct event):
+### Key Design Decisions
+
+- **HttpOnly sessions + CSRF over browser-stored JWTs:** Web sessions use server-side revocable tokens and `X-CSRF-Token` checks bound to `APP_ORIGIN`, never implicit `Host` trust.
+- **Transactional outbox & fencing:** Domain mutations enqueue `IN_APP`/`TELEGRAM` intents inside the same owner transaction (`withOwnerTransaction`). Workers claim rows with `FOR UPDATE SKIP LOCKED`, increment `fenceToken`, and revalidate ownership, generation, lease, and privacy preferences before external HTTP calls.
+- **Feature-based module boundaries:** Each backend feature separates `*.routes.js`, `*.controller.js`, `*.service.js`, and `*.validation.js`. `server/src/app.js` constructs and injects dependencies.
+- **`SHADOW`-first automation:** Recognition rules run purely in memory and default to `SHADOW` until validated against held-out fixtures (`scripts/parser-report.mjs`). Owners can disable any rule immediately.
+
+## Configuration
+
+Copy `server/.env.example` to `server/.env`. Never commit `.env` files or secrets.
+
+### Core Server & Database
+
+| Variable | Purpose | Required | Default |
+|---|---|---|---|
+| `NODE_ENV` | Runtime mode (`development`, `test`, `production`) | No | `development` |
+| `PORT` | Express listen port | No | `3000` |
+| `APP_ORIGIN` | Exact browser origin trusted for CORS/Origin/CSRF checks | No | `http://localhost:5173` |
+| `TRUST_PROXY` | Comma-separated proxy IPs/CIDRs; empty disables proxy trust | No | `""` |
+| `LOG_LEVEL` | Pino log level | No | `info` |
+| `DATABASE_URL` | Pooled PostgreSQL connection string | Yes (for app/DB tests) | `""` |
+| `DIRECT_URL` | Direct PostgreSQL connection string for Prisma migrations | Yes (for migrations) | `""` |
+| `SESSION_SECRET` | Optional session configuration secret | No | `""` |
+| `TOKEN_ENCRYPTION_KEY` | 32-byte key (64-char hex or base64/url) for AES-256-GCM vault | When `GMAIL_ENABLED=true` | `""` |
+| `TOKEN_KEY_VERSION` | Active encryption key version integer | No | `1` |
+| `INVITE_ONLY` | Restrict registration to CLI-issued invites | No | `true` |
+
+### Optional Integrations, Scheduler & Limits
+
+| Variable | Purpose | Required | Default |
+|---|---|---|---|
+| `GMAIL_ENABLED` | Enable Gmail OAuth, sync, and Pub/Sub routes | No | `false` |
+| `GOOGLE_CLIENT_ID` | Google OAuth client ID | When `GMAIL_ENABLED=true` | `""` |
+| `GOOGLE_CLIENT_SECRET` | Google OAuth client secret | When `GMAIL_ENABLED=true` | `""` |
+| `GOOGLE_REDIRECT_URI` | Exact `http`/`https` OAuth callback URL | When `GMAIL_ENABLED=true` | `""` |
+| `PUBSUB_TOPIC_NAME` | Gmail watch topic (`projects/<id>/topics/<topic>`) | Optional | `""` |
+| `PUBSUB_EXPECTED_AUDIENCE` | Expected OIDC JWT audience on Pub/Sub push | Optional | `""` |
+| `PUBSUB_EXPECTED_SERVICE_ACCOUNT` | Expected OIDC JWT service account email | Optional | `""` |
+| `TELEGRAM_ENABLED` | Enable Telegram pairing, status, disconnect, and webhook routes | No | `false` |
+| `TELEGRAM_BOT_TOKEN` | Telegram BotFather token | When `TELEGRAM_ENABLED=true` | `""` |
+| `TELEGRAM_WEBHOOK_SECRET` | Shared secret verified against `X-Telegram-Bot-Api-Secret-Token` | When `TELEGRAM_ENABLED=true` | `""` |
+| `API_ORIGIN` | Backend origin used by the local/hosted tick CLI (not Vite URL) | For tick CLI/Worker | `""` |
+| `SCHEDULER_ENABLED` | Mount `POST /api/v1/internal/jobs/tick` | No | `false` |
+| `SCHEDULER_SECRET` | Random secret (`>= 32` chars) for HMAC tick signatures | When `SCHEDULER_ENABLED=true` | `""` |
+| `WATCHDOG_ENABLED` | Reserved watchdog feature flag | No | `false` |
+| `WATCHDOG_READ_SECRET` | Secret when `WATCHDOG_ENABLED=true` | When `WATCHDOG_ENABLED=true` | `""` |
+| `AI_ENABLED` | AI feature kill switch | No | `false` |
+| `MAX_JOBS_PER_TICK` | Max background jobs claimed per tick (`1..100`) | No | `10` |
+| `MAX_SYNC_MESSAGES_PER_RUN` | Max Gmail messages processed per sync run (`1..500`) | No | `100` |
+| `MAX_NOTIFICATIONS_PER_TICK` | Reserved notification dispatch batch per tick (`1..200`) | No | `25` |
+
+## Usage
+
+### Manual Capture Request Example
+
+Authenticated browser sessions send session cookies plus `X-CSRF-Token`. Use a new UUID for each distinct event; retrying with the same UUID and unchanged payload is idempotent:
 
 ```json
 {
@@ -133,182 +212,183 @@ Example manual capture body (use a new UUID for each distinct event):
 }
 ```
 
-Retry with the same UUID and unchanged body. Captures return `captureEventId`,
-`applicationId`, `auditId`, and a nullable `review` acknowledgement. Review decisions
-use `{ "expectedVersion": 1, "decision": "NEW" }`, optionally with corrected
-`fields`, `kind`, or `timing`. `ATTACH` additionally requires `applicationId` and
-`expectedApplicationVersion`; closed/archived attempts require `confirmReopen`.
-Undo accepts `{}` and preserves history; undoing creation archives the application.
+- `201`: committed directly
+- `202`: routed to the review queue (ambiguous identity or unconfirmed evidence)
+- `200`: duplicate acknowledgement for an identical retry
+- `409`: conflicting payload reuse of an existing `captureId`
 
-The HTTP capture boundary currently accepts `MANUAL`/`QUICK_CAPTURE` only. Future
-integration adapters must resolve their owner/provider identity server-side;
-automated evidence remains review-only in the ingestion service. Company aliases
-are owner-confirmed; weak/conflicting identity never silently merges records.
-
-Optional `timing` uses `timezone` and `confirmed`, with either an offset-bearing
-`dueAt` or a calendar `dueDate`, plus optional `remindAt`. Unconfirmed interview,
-assessment, or offer timing creates `CONFIRM_DETAILS`. Reminder policies and
-notification delivery belong to Phase 3; current explicitly scheduled outbox items
-are `IN_APP` only. Undo preserves already accepted notifications.
-
-## Record and Account APIs (Subphase 1.5)
-
-All routes require a session; mutations also require the CSRF cookie/header.
-Private authenticated responses use `Cache-Control: no-store`.
-
-| Method | Endpoint | Purpose |
-|---|---|---|
-| GET | `/api/v1/applications` | Stable cursor pages; `limit`, `cursor`, `search`, `stage`, `channel`, `archived=true/false` |
-| POST | `/api/v1/applications` | Create through the manual capture contract above; company/role required |
-| GET | `/api/v1/applications/:id` | Application, chronological events, linked contacts, touchpoints, tasks |
-| PATCH | `/api/v1/applications/:id` | Correct metadata with `expectedVersion`; returns an undo `auditId` |
-| POST | `/api/v1/applications/:id/archive` | Soft-archive with `expectedVersion`; cancels open actions, supports undo |
-| POST | `/api/v1/applications/:id/events` | Record a version-checked manual lifecycle event using `captureId` |
-| GET/POST | `/api/v1/applications/:id/touchpoints` | Read or append explicit channel/direction/purpose evidence |
-| GET/POST | `/api/v1/contacts` | Search/page contacts or create an owner-scoped contact |
-| POST | `/api/v1/applications/:id/contacts` | Link an existing owned `contactId` with `expectedVersion` |
-| GET | `/api/v1/tasks` | Cursor pages with `state`, `type`, and optional owned `applicationId` |
-| GET | `/api/v1/today` | Open tasks grouped by actual deadlines, confirmation needs, review count, coverage |
-| POST | `/api/v1/tasks/:id/done`, `/cancel` | Idempotent actions with `expectedGeneration` |
-| POST | `/api/v1/tasks/:id/snooze` | `expectedGeneration` + future `remindAt`; returns `snoozedPastDue` |
-| GET | `/api/v1/coverage` | Per-source capability/health and the current owner's unresolved gaps |
-| GET | `/api/v1/account/export` | Download a consistent JSON snapshot without password/session/invite credential hashes |
-| DELETE | `/api/v1/account` | Reauthenticate with `{ "password": "your-current-password" }`, erase owned records, clear cookies |
-
-Metadata PATCH fields are `company`, `roleTitle`, `jobUrl`, `externalJobId`,
-`externalJobNamespace`, `location`, and `salaryText`. Nullable optional fields can
-be cleared; edit/clear the external job ID and namespace together. Stage changes
-use `/events`, for example:
-
-```json
-{
-  "expectedVersion": 1,
-  "captureId": "22222222-2222-4222-8222-222222222222",
-  "kind": "USER_CORRECTED",
-  "channel": "OTHER",
-  "occurredAt": "2026-12-13T12:00:00Z",
-  "fields": { "stage": "IN_CONTACT" }
-}
-```
-
-Events may also include confirmed `timing` and interview target task/generation
-fields from the capture contract. Retry with the same capture UUID and unchanged
-input. Refresh the application after a mutation to obtain its new version.
-
-Touchpoint creation uses `expectedVersion`, `captureId`, `channel`, `direction`,
-`purpose`, `occurredAt`, and optional `contactId`. A referenced contact must already
-be linked to the application. Plain touchpoints record evidence; use typed events
-for lifecycle/task changes. Contact links and task actions are audited; the undo
-endpoint supports capture/review decisions, metadata edits, and archives.
-
-Snooze changes only reminder timing. Actual `dueAt`/`dueDate` stay unchanged, and
-an overdue deadline stays visible on Today. Public task responses return date-only
-`dueDate` as `YYYY-MM-DD`, interpreted in the task timezone. In-app reminder
-outbox generations are fenced; Phase 3 adds notification delivery and policies.
-
-Account deletion rejects notifications/jobs in flight, removes owned jobs/rules/
-invitations which do not cascade, fences integrations, then deletes the owner and
-cascading records in one transaction before attempting external provider token
-revocation. Export covers the Phase 1 and non-secret Phase 2 schema and excludes
-password hashes, session hashes, encrypted refresh tokens, and OAuth/PKCE attempts.
-
-## Gmail OAuth, Sync, Recognition & Conversations (Phase 2)
-
-- Requires `GMAIL_ENABLED=true`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`,
-  `GOOGLE_REDIRECT_URI`, and a 32-byte `TOKEN_ENCRYPTION_KEY`. When
-  `GMAIL_ENABLED=false` (default), Gmail integration routes remain disabled and
-  Phase 1 tracking operates independently.
-- Optional push/scheduler configuration: `PUBSUB_TOPIC_NAME` (for `watch`),
-  `PUBSUB_EXPECTED_AUDIENCE`, `PUBSUB_EXPECTED_SERVICE_ACCOUNT`,
-  `SCHEDULER_ENABLED=true`, and `SCHEDULER_SECRET`.
-- Endpoints:
-  - `POST /api/v1/integrations/gmail/connect` — starts session-bound PKCE +
-    state flow and returns `authUrl` + upfront consent disclosure (when enabled).
-  - `GET /api/v1/integrations/gmail/callback` — validates session & single-use
-    state, exchanges code outside DB locks, encrypts refresh token with
-    purpose/owner/connection AAD, and redirects to `/settings/coverage`.
-  - `GET /api/v1/integrations/gmail/status` — returns owner connection health,
-    Testing-mode expiry warnings, and open gaps without credentials.
-  - `POST /api/v1/integrations/gmail/:id/sync` — bumps `requestedGeneration`,
-    queues coalesced `GMAIL_SYNC` job, returns `202`.
-  - `DELETE /api/v1/integrations/gmail/:id` — wipes local encrypted tokens,
-    fences queued/stale work, and reports Google revocation status separately.
-  - `POST /api/v1/webhooks/gmail/pubsub` — validates Google OIDC JWT bearer and
-    coalesces durable sync wake-ups before returning `204`.
-  - `POST /api/v1/internal/jobs/tick` — runs bounded `SKIP LOCKED` job leases,
-    periodic catch-up/watch renewal, and heartbeat logging via signed HMAC
-    timestamp + single-use nonce headers (when `SCHEDULER_ENABLED=true`).
-  - `GET /api/v1/requests`, `POST /api/v1/requests/:id/resolve` — owner-scoped
-    reads and version-checked individual resolution of open email requests (`REPLY_REQUIRED`,
-    `DOCUMENT_REQUIRED`, `ASSESSMENT_REQUIRED`, `INTERVIEW_CONFIRMATION`).
-  - `GET /api/v1/applications/:id/conversations` — linked email thread metadata and
-    open/resolved request context without raw mail bodies.
-  - `GET /api/v1/recognition/rules`, `POST /api/v1/recognition/rules/:id/disable` —
-    inspect effective rule state (`SHADOW`/`ACTIVE`/`DISABLED`) and apply instant
-    owner kill switches so future matches route to Review.
-- Recognition rules (`modules/recognition/`) extract structured events and exact
-  vs. flagged ambiguous dates purely in memory and default new rules to
-  `SHADOW` until validated against held-out samples (`scripts/parser-report.mjs`).
-
-
-### Phase 2 scheduled sync and local fallback
-
-The minimum signed trigger is implemented in `scheduler/worker.mjs` and `scheduler/trigger.mjs`; `scheduler/wrangler.jsonc` declares the five-minute schedule. There are no new runtime dependencies. The trigger uses HMAC-SHA256, fresh nonces, HTTPS, bounded retries and visible failure results. It calls the existing protected tick rather than keeping an idle backend awake. [Cloudflare Cron Trigger configuration](https://developers.cloudflare.com/workers/configuration/cron-triggers/).
-
-For a running local backend, configure `SCHEDULER_ENABLED=true` and a random `SCHEDULER_SECRET` of at least 32 characters in the ignored `server/.env`, then run:
+### Operator CLIs (from repository root)
 
 ```powershell
+# Generate a 7-day single-use invite token
+node scripts/create-invite.mjs --email friend@example.com --days 7
+
+# Trigger one signed scheduler tick against a running local backend
 node --env-file=server/.env scripts/run-sync-tick.mjs --local
-```
 
-This is an explicit local tick, not independent hosted capture. Deployment requires a hosted HTTPS backend and a Cloudflare account. Deploy with `npx wrangler deploy --config scheduler/wrangler.jsonc`, then configure Worker secrets `API_ORIGIN` (the backend origin) and `SCHEDULER_SECRET` (matching the backend) with `npx wrangler secret put <NAME> --config scheduler/wrangler.jsonc`. Never commit these values. Verify scheduled capture and catch-up with the browser closed before closing the Phase 2 gate.
-
-Request deadlines can be confirmed with **Set deadline** on Today or application detail. `PATCH /api/v1/requests/:id/timing` requires `{ expectedVersion, timing }`; timing must include `confirmed: true`, an IANA `timezone`, and either `dueAt` or `dueDate`. This changes the existing task without resolving the request.
-
-## Notifications, Guardian Policies & Telegram Bot (Subphases 3.1–3.4)
-
-- Reminder & Telegram preferences live on `PATCH /api/v1/me/preferences` (`quietHoursStart`/`End`, `allowUrgentDuringQuietHours`, `dailyBriefingEnabled`/`Time`, `telegramPrivacyMode`, and bounded follow-up/check-in/nudge cadences), preserving defaults cleanly for existing users.
-- Protected ticks (`POST /api/v1/internal/jobs/tick`) reconcile opt-in local daily briefings, drain due notifications first inside a reserved slice (`MAX_NOTIFICATIONS_PER_TICK`, default `25`) ahead of Gmail maintenance/backfill, and persist backlog/dispatch counters on `SchedulerHeartbeat`.
-- Requires `TELEGRAM_ENABLED=true`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_WEBHOOK_SECRET` to mount Telegram routes (`TELEGRAM_ENABLED=false` keeps `IN_APP` alerts and Phases 1–2 running cleanly).
-- Endpoints:
-  - `GET /api/v1/notifications` — cursor-paginated owner-scoped notification feed (`channel`, `state`, `unreadOnly`).
-  - `POST /api/v1/notifications/:id/read` — CSRF/owner-checked read acknowledgment.
-  - `GET /api/v1/coverage` — includes `notificationBacklog` (`queuedCount`, `failedCount`, `deadLetterCount`, `oldestPendingAgeSec`) and `TELEGRAM` binding health (`DISABLED` when `TELEGRAM_ENABLED=false`, `DEGRADED` on permanent block/gap).
-  - `POST /api/v1/integrations/telegram/pair`, `POST /api/v1/integrations/telegram/disconnect`, `GET /api/v1/integrations/telegram/status` — 10-minute cryptographic `/start` pairing, generation-fenced disconnect, and redacted health checks.
-  - `POST /api/v1/webhooks/telegram` — `X-Telegram-Bot-Api-Secret-Token` authenticated private-chat webhook supporting pairing, `/today`, `/followups`, `/interviews`, `/review`, `/status`, `/sync`, `/help`, and replay-safe inline `BotAction` callbacks.
-- Configure or remove a deployed HTTPS Telegram webhook safely without printing token URLs:
-
-```powershell
+# Register or delete a deployed HTTPS Telegram webhook (never prints token URLs)
 node --env-file=server/.env scripts/configure-telegram-webhook.mjs --url=https://your-host.example/api/v1/webhooks/telegram
 ```
 
-Phase 3 audit follow-up fixes scope interview promises to the current interview context,
-use the next local morning for promised-date follow-ups, restore unsent disabled briefings,
-and reserve routine notification claims after four urgent claims per dispatcher instance.
-Telegram status now uses immutable acceptance times. Historical acceptance times remain unknown.
-Migration `20261215180000_notification_acceptance_time` adds the nullable timestamp.
-
-### Browser extension (local Phase 4.1 / 4.4)
-
-Keep the server and client running at their default local origins. Apply server migrations and regenerate Prisma after pulling these changes. Build from the repository root:
+### Browser Extension (`extension/`, local unpacked `0.2.0`)
 
 ```powershell
 node extension/build.mjs
 node --test extension/test/*.test.mjs
 ```
 
-In Chrome or Edge, open the extensions page, enable Developer mode and choose **Load unpacked**, selecting `HireOrbit/extension/dist`. Keep Developer mode on while using this unpacked Edge build; turning it off disabled the build during testing. After source changes, rebuild and use **Reload** on the extension card; this build is version **0.2.0**. Do not select the source `extension/` folder: the build includes the shared theme and local Aspekta assets.
+1. Open Chrome or Edge extensions page, enable **Developer mode**, click **Load unpacked**, and select `HireOrbit/extension/dist` (not `extension/`). Keep Developer mode enabled while using the unpacked build.
+2. In HireOrbit, go to **Settings → Source coverage → Browser capture** and click **Pair a browser**.
+3. Paste the 10-minute code into the extension popup. Installation tokens last 90 days and can be revoked anytime in Settings.
+4. To test the synthetic reader fixture, run `npm run fixture` inside `extension/` and open `http://localhost:4174/job?id=42`.
+5. **Assisted portal coverage:** Indeed, Instahyre, Naukri, Wellfound, LinkedIn, Cutshort, and Internshala use manual company/role entry with the safe current URL—no real-site DOM scraping, passive observers, or automatic Applied detection are enabled. The canonical registry is `server/src/config/platform-capabilities.json`.
+6. **Local queue guarantees:** Up to `100` entries / `1 MiB` persisted in `chrome.storage.local` before upload, `8` automatic retry attempts with exponential jitter + `Retry-After`, `7`-day retention on pending items, `24`-hour retention on acknowledged receipts, JSON export (excluding credentials), and strict installation/account isolation.
 
-1. In HireOrbit **Settings → Coverage → Browser capture**, choose **Pair a browser**.
-2. Enter the ten-minute code in the extension popup. A replacement code invalidates earlier unused codes. Credentials expire after 90 days and can be revoked in Coverage.
-3. For the synthetic reader fixture, run `npm run fixture` from `extension/`, open `http://localhost:4174/job?id=42`, then open the popup. This server exposes only the synthetic HTML listing. Other sites use manual fields with the current safe page URL; no scripts are injected on those sites.
-4. Check the editable company/role/URL. **Save opportunity** records Saved; **I submitted** explicitly records Applied. Merely viewing a page or clicking a portal’s Apply button does not record submission. Open the acknowledged application or Review result.
-5. If upload fails, captures remain in the expandable local queue. You can add another opportunity, retry the unchanged capture, export the queue as JSON or explicitly confirm removal. Check HireOrbit before discarding uncertain uploads: the server may already have accepted them. Rejected/conflicting fields require checking the original, exporting/removing it, then explicitly creating a corrected capture.
-6. Queue limits are **100 total entries / 1 MiB**. Pending work expires after **7 days** and acknowledged receipts after **24 hours**, cleaned on the next worker/UI/alarm wake. Expired local work may have an unknown server outcome. Capacity/storage errors reject new captures without clearing existing work. Export files contain job details; keep them private. Automatic recovery makes at most **8 attempts**, with backoff and Retry-After cooldown; browser shutdown/suspension delays retries. Retry can restart the attempt budget after connection issues are resolved.
-7. Revoked/expired credentials pause uploads. Export/check pending work before disconnecting and explicitly discarding it. Disconnect removes the local credential; use Coverage to revoke it server-side. Re-pairing cannot transfer unresolved captures to another account. Revocation/account deletion cannot remotely erase offline browser storage or downloaded exports.
+## API Overview
 
-This build has `storage`, `activeTab`, `scripting` and **`alarms`** permissions plus local API host access. Transport is fixed to `http://localhost:3000`; workspace links target `http://localhost:5173`. Chrome host patterns cannot constrain a port, so the manifest grants localhost while transport code fixes the API origin. Changing origins later requires reviewing `extension/config.js`, manifest permissions and rebuilding.
+All workspace routes live under `/api/v1`, require session authentication (with CSRF on mutations), and respond with `Cache-Control: no-store`.
 
-**Assisted portal coverage:** Indeed, Instahyre, Naukri, Wellfound, LinkedIn, Cutshort and Internshala use manual company/role entry and the safe browser URL. No real portal DOM reader, passive observer, automatic Applied detection or optional portal permission is enabled. Unknown sites have the same fallback. Only the owned local fixture supports extraction. The canonical capability registry is `server/src/config/platform-capabilities.json`; builds include it and Coverage displays its portal inventory. Indeed currently uses the existing OTHER channel; the original job URL is retained.
+| Area | Endpoints | Notes |
+|---|---|---|
+| Health | `GET /health`, `GET /ready` | Liveness and DB readiness |
+| Auth & Account | `POST /auth/invite/accept`, `POST /auth/login`, `POST /auth/logout`, `GET /me`, `PATCH /me/preferences`, `GET /account/export`, `DELETE /account` | Preferences reconcile pending briefings/quiet hours transactionally; export omits secrets |
+| Capture & Review | `POST /capture`, `GET /review`, `POST /review/:id/resolve`, `POST /audit/:id/undo` | Idempotent capture UUIDs, urgent-first review, compensating undo |
+| Records | `/applications`, `/applications/:id`, `/archive`, `/events`, `/touchpoints`, `/contacts`, `/tasks`, `/today`, `/coverage` | Cursor-paginated, version/generation-fenced mutations |
+| Notifications | `GET /notifications`, `POST /notifications/:id/read` | History feed (`channel`, `state`, `unreadOnly`); `ACCEPTED` on Telegram ≠ delivered/read |
+| Gmail *(optional)* | `POST /integrations/gmail/connect`, `GET .../callback`, `GET .../status`, `POST .../:id/sync`, `DELETE .../:id`, `POST /webhooks/gmail/pubsub`, `/requests`, `/applications/:id/conversations`, `/recognition/rules` | Mounted only when `GMAIL_ENABLED=true` |
+| Telegram *(optional)* | `POST /integrations/telegram/pair`, `POST .../disconnect`, `GET .../status`, `POST /webhooks/telegram` | Mounted only when `TELEGRAM_ENABLED=true`; webhook verifies secret header first |
+| Extension | `POST /integrations/extension/pairing`, `GET /integrations/extension`, `DELETE /integrations/extension/:id`, `POST /extension/pair`, `POST /extension/capture`, `GET /extension/status` | Installation bearer token is scoped strictly to capture and self-status |
+| Scheduler *(optional)* | `POST /internal/jobs/tick` | Mounted when `SCHEDULER_ENABLED=true`; HMAC-SHA256 + single-use nonce |
 
-**Verification:** 4.1/4.2 actual unpacked Edge pairing, Saved→Applied and revocation passed on 0.1.0. For 0.2.0, 17 extension tests (including persisted worker recreation and packaging), 15 client tests and 11 targeted PostgreSQL tests passed. Native manifest reload was not confirmed after interrupted browser automation. Queue UI/export, native offline recovery and real worker/browser restart remain pending; see the [exact checklist](docs/phases/PHASE_4_PLAN.md#pending-native-verification--020). No deployment or production host is configured.
+## Project Structure
+
+```text
+HireOrbit/
+├── .github/workflows/ci.yml   # CI checks (security, tests, builds)
+├── client/                    # React 19 + Vite + Tailwind v4 frontend
+│   ├── src/
+│   │   ├── api/               # HTTP/CSRF/error client
+│   │   ├── components/        # Shared UI, Modal, Select, AppLayout
+│   │   ├── context/           # Auth and workspace providers
+│   │   ├── features/          # Feature pages (today, applications, review, settings, coverage, notifications, requests, tasks, capture, auth)
+│   │   ├── hooks/             # useAuth, useResource, useWorkspace
+│   │   ├── routes/            # Route declarations and ProtectedRoute
+│   │   └── styles/            # theme.css tokens and feature stylesheets
+│   └── test/                  # Client unit tests (node --test)
+├── server/                    # Express 5 + Prisma 7 backend
+│   ├── prisma/                # schema.prisma and SQL migrations
+│   ├── src/
+│   │   ├── config/            # env validation, platform-capabilities.json
+│   │   ├── jobs/              # SKIP LOCKED runner, scheduler, signed tick auth
+│   │   ├── middleware/        # session, CSRF, rateLimit, errorHandler, validate
+│   │   ├── modules/           # auth, capture, matching, lifecycle, review, applications, contacts, tasks, audit, coverage, conversations, recognition, notifications, integrations/{gmail,telegram,extension}
+│   │   ├── observability/     # health controller/routes
+│   │   ├── shared/            # db, crypto, logger, pagination, retention, transaction
+│   │   └── utils/             # errors, timezone
+│   ├── test/                  # Unit and PostgreSQL integration suites
+│   └── .env.example           # Placeholder environment template
+├── extension/                 # Manifest V3 browser extension (vanilla ESM)
+│   ├── adapters/              # Exact-host capability checks
+│   ├── background/            # Service worker, queue, fixed-origin transport
+│   ├── capture/               # Bounded JobPosting reader & event builder
+│   ├── popup/                 # Popup UI and queue presentation
+│   └── test/                  # Extension tests & local fixture server
+├── scheduler/                 # Cloudflare Worker Cron trigger & wrangler.jsonc
+├── scripts/                   # static-checks, parser-report, create-invite, tick & webhook CLIs
+├── spikes/                    # Isolated Gmail and Telegram feasibility spikes
+├── tests/fixtures/            # Sanitized email/portal fixtures (private/ is gitignored)
+└── docs/                      # Master plan, phase plans, DEVLOG, FOLDER_STRUCTURE
+```
+
+## Development & Testing
+
+### Backend (`server/`)
+
+Use bounded concurrency when running PostgreSQL integration tests against remote Neon databases:
+
+```powershell
+cd server
+$env:REQUIRE_DB_TESTS='1'; node --test --test-concurrency=2
+npx prisma validate
+npx prisma migrate status
+```
+
+### Frontend (`client/`)
+
+```powershell
+cd client
+npm run format:check
+npm run lint
+npm test
+npm run build
+```
+
+### Extension (`extension/` / root)
+
+```powershell
+node extension/build.mjs
+node --test extension/test/*.test.mjs
+```
+
+### Root Security, Parser & Spike Checks
+
+```powershell
+node scripts/static-checks.mjs
+node scripts/parser-report.mjs
+node --test spikes/gmail-scope/check-gmail.test.mjs spikes/telegram/check-telegram.test.mjs
+```
+
+## Deployment
+
+Nothing is currently deployed; all verification so far is local against Neon PostgreSQL with mocked external providers where noted.
+
+When deploying:
+
+1. Build `client/` (`npm run build`) and serve behind HTTPS with `APP_ORIGIN` set to the exact frontend origin.
+2. Run `npm run prisma:deploy` in `server/` and configure `TRUST_PROXY` with only your actual reverse proxy IPs/CIDRs.
+3. Keep unused optional flags (`GMAIL_ENABLED`, `TELEGRAM_ENABLED`, `SCHEDULER_ENABLED`) set to `false` until their secrets are configured.
+4. For scheduled sync/notifications via Cloudflare Cron, deploy `scheduler/wrangler.jsonc` (`npx wrangler deploy --config scheduler/wrangler.jsonc`) and set Worker secrets `API_ORIGIN` and `SCHEDULER_SECRET` via `wrangler secret put`.
+5. For Telegram webhooks, run `scripts/configure-telegram-webhook.mjs --url=https://<host>/api/v1/webhooks/telegram` after configuring `TELEGRAM_WEBHOOK_SECRET`.
+
+## Security Model
+
+- **Credential storage:** Passwords use Argon2id; session tokens, invite tokens, pairing codes, `BotAction` capabilities, and extension tokens are stored as SHA-256 hashes only. Gmail refresh tokens use AES-256-GCM with owner/purpose/connection AAD.
+- **Request boundaries:** Strict Zod schemas on body/query/params, `Cache-Control: no-store` on authenticated responses, explicit `APP_ORIGIN` checks, CSRF double-submit cookies on browser mutations, Helmet CSP, and rate limiting.
+- **Webhook & tick auth:** Telegram webhooks verify `X-Telegram-Bot-Api-Secret-Token` in constant time before parsing payloads; scheduler ticks verify HMAC-SHA256 signatures, timestamp skew, and DB-backed single-use nonces.
+- **Static guardrails:** `scripts/static-checks.mjs` fails on Gmail send/compose/modify scopes, raw mail fields in logger calls, or tracked secret/private fixture files.
+- **Privacy defaults:** Telegram defaults to `GENERIC` mode (no company, role, date, or target-revealing buttons). Extension tokens live in trusted-context-only storage and cannot access workspace endpoints.
+
+## Troubleshooting
+
+- **CSRF / origin errors (`403`):** Ensure `APP_ORIGIN` in `server/.env` matches the exact browser origin (`http://localhost:5173` locally, no trailing slash mismatch) and send the matching `X-CSRF-Token` header on mutations.
+- **Neon integration tests time out under `npm test`:** Remote interactive transactions can contend under unbounded parallelism. Run `node --test --test-concurrency=2` in `server/` instead.
+- **Telegram endpoints return `404`:** Expected when `TELEGRAM_ENABLED=false`. Set `TELEGRAM_ENABLED=true` with `TELEGRAM_BOT_TOKEN` and `TELEGRAM_WEBHOOK_SECRET` to mount them.
+- **Unpacked Edge extension disables itself:** Edge disables unpacked extensions loaded in Developer mode if Developer mode is toggled back off. Keep Developer mode enabled for local `extension/dist` use.
+- **Extension queue shows paused or failed items:** Revoked/expired credentials pause uploads without deleting local pending items. Check HireOrbit before discarding uncertain uploads, export the queue if needed, and re-pair cleanly.
+
+## Status, Limitations & Roadmap
+
+| Area | Status | Notes |
+|---|---|---|
+| Core workspace (auth, capture, matching, review, tasks, undo) | Complete (local) | Verified against Neon PostgreSQL |
+| Gmail OAuth, sync, parser, conversation requests | Complete (local) | Live Google OAuth/Pub/Sub & hosted cron deferred |
+| Guardian policies, outbox dispatcher, Telegram bot & UI | Complete (local) | Hosted HTTPS webhook, cold-start & closed-browser phone test deferred |
+| Browser extension pairing & reader/popup (`0.1.0`) | Verified in Edge | Unpacked Edge pairing, Saved→Applied, revocation verified |
+| Extension queue & 7-portal assisted registry (`0.2.0`) | Automated checks passing | Native Edge `0.2.0` reload, outage/restart & `429`/revoked drills open |
+| Optional JD snapshot, mobile capture, reconciliation, analytics | Planned | Phases 4.5–7 in master plan |
+
+Latest recorded test counts in [docs/DEVLOG.md](docs/DEVLOG.md): `125` backend tests (full Phase 4.1/4.2 bounded run), `11` targeted backend tests (Phase 4.3/4.4), `15` client tests, `17` extension tests, `30` parser holdout fixtures, and `15` spike tests.
+
+## Documentation
+
+- Master specification: [docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md](docs/plan/HIREORBIT_MASTER_PLAN_V4_2.md)
+- Phase plans: [Phase 1](docs/phases/PHASE_1_PLAN.md) · [Phase 2](docs/phases/PHASE_2_PLAN.md) · [Phase 3](docs/phases/PHASE_3_PLAN.md) · [Phase 4](docs/phases/PHASE_4_PLAN.md)
+- Decision & progress log: [docs/DEVLOG.md](docs/DEVLOG.md)
+- Folder structure reference: [docs/FOLDER_STRUCTURE.md](docs/FOLDER_STRUCTURE.md)
+- Engineering rules: [AGENTS.md](AGENTS.md)
+- Phase 0 feasibility spikes: [spikes/README.md](spikes/README.md)
+
+## License & Maintainer
+
+- **Maintainer:** [@SahilSameer18](https://github.com/SahilSameer18)
+- **License:** No root `LICENSE` file is currently committed (`server/package.json` contains npm's default `"ISC"`). All rights remain reserved unless a license is explicitly added.

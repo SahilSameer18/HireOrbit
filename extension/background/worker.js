@@ -28,12 +28,13 @@ async function schedule() {
 }
 
 /** Run bounded uploads outside queue mutation locks; claims fence every result commit. */
-function drain(limit = 3) {
+function drain(limit = 3, description = null) {
   if (processing) {
     return processing;
   }
   processing = (async () => {
     await storageReady;
+    let snapshotOutcome = null;
     for (let count = 0; count < limit; count++) {
       const { credential } = await chrome.storage.local.get('credential');
       if (!credential) {
@@ -46,7 +47,12 @@ function drain(limit = 3) {
       // Persist a recovery alarm before I/O, including a server-commit/client-shutdown gap.
       await schedule();
       try {
-        const receipt = await requestApi('/extension/capture', item.capture, credential.token);
+        // JD text is transient, sent once only for its matching claim, never queued for recovery.
+        const withDescription = description?.captureId === item.capture.captureId;
+        const body = withDescription
+          ? { ...item.capture, jdText: description.jdText }
+          : item.capture;
+        const receipt = await requestApi('/extension/capture', body, credential.token);
         if (
           receipt.captureId !== item.capture.captureId ||
           !['COMMITTED', 'NEEDS_REVIEW'].includes(receipt.state)
@@ -54,6 +60,12 @@ function drain(limit = 3) {
           throw new TransportError('No durable receipt confirmed.', 'RECEIPT_UNKNOWN', true);
         }
         await queue.settle(item.capture.captureId, item.claim, { receipt });
+        if (withDescription) {
+          snapshotOutcome = {
+            captureId: item.capture.captureId,
+            snapshotStatus: receipt.snapshotStatus || 'NOT_SAVED',
+          };
+        }
       } catch (error) {
         if (!(error instanceof TransportError)) {
           throw error;
@@ -64,6 +76,7 @@ function drain(limit = 3) {
         }
       }
     }
+    return snapshotOutcome;
   })().finally(async () => {
     processing = null;
     await schedule();
@@ -189,6 +202,17 @@ async function handle(message) {
     return publicState();
   }
   if (message.type === 'CAPTURE' || message.type === 'RETRY') {
+    let jdText = null;
+    if (message.type === 'CAPTURE' && message.jdText !== undefined) {
+      if (
+        typeof message.jdText !== 'string' ||
+        message.jdText.length > 25000 ||
+        message.jdText.includes('\0')
+      ) {
+        throw new Error('Keep the description under 25,000 characters.');
+      }
+      jdText = message.jdText.replace(/\r\n?/g, '\n').trim() || null;
+    }
     const id = await control(async () => {
       const { credential } = await chrome.storage.local.get('credential');
       if (!credential) {
@@ -203,16 +227,33 @@ async function handle(message) {
       await schedule();
       return item.capture.captureId;
     });
-    await drain(1);
+    const snapshotOutcome = await drain(1, jdText ? { captureId: id, jdText } : null);
+    const snapshot = jdText
+      ? {
+          snapshotStatus:
+            snapshotOutcome?.captureId === id ? snapshotOutcome.snapshotStatus : 'NOT_SAVED',
+        }
+      : {};
     const state = await publicState();
     const item = state.queue.items.find((entry) => entry.capture.captureId === id);
     if (!item) {
-      return { queued: true, captureId: id };
+      return { queued: true, captureId: id, ...snapshot };
     }
     if (item.receipt) {
-      return { ...item.receipt, kind: item.capture.kind, identity: item.capture.fields };
+      return {
+        ...item.receipt,
+        kind: item.capture.kind,
+        identity: item.capture.fields,
+        ...snapshot,
+      };
     }
-    return { queued: true, captureId: id, state: item.state, errorCode: item.errorCode };
+    return {
+      queued: true,
+      captureId: id,
+      state: item.state,
+      errorCode: item.errorCode,
+      ...snapshot,
+    };
   }
   throw new Error('Unsupported extension action.');
 }

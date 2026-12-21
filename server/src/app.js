@@ -26,6 +26,9 @@ import { createAuditRouter } from './modules/audit/audit.routes.js';
 import { createApplicationService } from './modules/applications/application-management.service.js';
 import { createApplicationController } from './modules/applications/application.controller.js';
 import { createApplicationRouter } from './modules/applications/application.routes.js';
+import { createSnapshotService } from './modules/applications/snapshot.service.js';
+import { createSnapshotController } from './modules/applications/snapshot.controller.js';
+import { createSnapshotRouter } from './modules/applications/snapshot.routes.js';
 import { createContactService } from './modules/contacts/contact.service.js';
 import { createContactController } from './modules/contacts/contact.controller.js';
 import { createContactRouter } from './modules/contacts/contact.routes.js';
@@ -166,7 +169,12 @@ export function createApp({
       csrfGuard: requireCsrf({ env }),
     };
     const captureService = createCaptureService({ db });
-    const extensionService = createExtensionService({ db, captureService });
+    const snapshotService = createSnapshotService({ db });
+    const extensionService = createExtensionService({ db, captureService, snapshotService });
+    app.use('/api/v1', createSnapshotRouter({
+      ...guards,
+      controller: createSnapshotController({ service: snapshotService }),
+    }));
     app.use('/api/v1', createExtensionRouter({
       ...guards,
       controller: createExtensionController({ service: extensionService }),

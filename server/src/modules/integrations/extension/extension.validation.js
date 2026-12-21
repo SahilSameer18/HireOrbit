@@ -1,3 +1,4 @@
+import { snapshotTextSchema } from '../../applications/snapshot.validation.js';
 import { z } from 'zod';
 import { normalizeUrl } from '../../../shared/normalizers.js';
 
@@ -29,6 +30,7 @@ export const redeemPairingSchema = z
 export const installationIdSchema = z.object({ id: z.string().min(1).max(64) }).strict();
 export const extensionCaptureSchema = z
   .object({
+    jdText: snapshotTextSchema.optional(),
     captureId: z.uuid(),
     kind: z.enum(['LISTING_SAVED', 'APPLICATION_CONFIRMED']),
     occurredAt: z.iso.datetime({ offset: true }),

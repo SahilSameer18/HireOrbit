@@ -82,6 +82,13 @@ async function refreshQueue() {
 /** Distinguish a browser-local save from a durable server acknowledgement. */
 function displayOutcome(result) {
   currentCaptureId = result.captureId;
+  if (result.snapshotStatus) {
+    element('snapshot-status').hidden = false;
+    element('snapshot-status').textContent =
+      result.snapshotStatus === 'SAVED'
+        ? 'Job description saved.'
+        : 'Job description was not confirmed saved. Open the application to check or paste it there. It is not in the offline queue.';
+  }
   if (!result.queued) {
     resultView(result);
     return;
@@ -100,6 +107,7 @@ function displayOutcome(result) {
 /** Restore pending receipt checks before offering a new capture. */
 async function load() {
   currentCaptureId = null;
+  element('snapshot-status').hidden = true;
   const state = await refreshQueue();
   if (!state.connected) {
     show('connect');
@@ -180,9 +188,17 @@ element('pair-form').addEventListener('submit', (event) => {
 
 element('capture-form').addEventListener('submit', (event) => {
   event.preventDefault();
-  const fields = Object.fromEntries(new FormData(event.currentTarget));
+  const { jdText, ...fields } = Object.fromEntries(new FormData(event.currentTarget));
   perform(async () => {
-    displayOutcome(await send({ type: 'CAPTURE', kind: event.submitter.value, fields }));
+    displayOutcome(
+      await send({
+        type: 'CAPTURE',
+        kind: event.submitter.value,
+        fields,
+        ...(jdText.trim() ? { jdText } : {}),
+      }),
+    );
+    element('jdText').value = '';
     await refreshQueue();
   });
 });
@@ -223,6 +239,11 @@ element('disconnect').addEventListener('click', () =>
     await load();
   }),
 );
+
+element('clear-description').addEventListener('click', () => {
+  element('jdText').value = '';
+  element('jdText').focus();
+});
 
 element('queued-back').addEventListener('click', () => perform(load));
 

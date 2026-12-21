@@ -34,7 +34,7 @@ function captureChannel(value) {
 }
 
 /** Own pairing, installation lifecycle and capture within existing owner transactions. */
-export function createExtensionService({ db, captureService }) {
+export function createExtensionService({ db, captureService, snapshotService }) {
   /** Issue a ten-minute code for the current owner/session and supersede earlier unused codes. */
   async function issue({ userId, sessionId }) {
     const code = generateOpaqueToken(24);
@@ -108,7 +108,8 @@ export function createExtensionService({ db, captureService }) {
   /** Recheck credential revocation inside the same owner transaction as durable ingestion. */
   async function capture({ token, input }) {
     const installation = await authenticate(token);
-    return withOwnerTransaction(db, installation.userId, async (tx) => {
+    const { jdText, ...captureInput } = input;
+    const receipt = await withOwnerTransaction(db, installation.userId, async (tx) => {
       const current = await authenticate(token, tx);
       const result = await captureService.ingestInternal({
         tx,
@@ -116,7 +117,7 @@ export function createExtensionService({ db, captureService }) {
         userId: current.userId,
         envelope: {
           schemaVersion: 1,
-          ...input,
+          ...captureInput,
           captureSource: 'EXTENSION',
           channel: captureChannel(input.fields.jobUrl),
           connectionId: current.id,
@@ -130,6 +131,30 @@ export function createExtensionService({ db, captureService }) {
       });
       return { captureId: input.captureId, ...result };
     });
+    if (!jdText) {
+      return receipt;
+    }
+    let snapshotStatus = 'NOT_SAVED';
+    if (receipt.state === 'COMMITTED' && receipt.applicationId) {
+      try {
+        // A snapshot failure must never roll back the already durable application capture.
+        await withOwnerTransaction(db, installation.userId, async (tx) => {
+          const current = await authenticate(token, tx);
+          await snapshotService.saveInTransaction(tx, {
+            userId: current.userId,
+            id: receipt.applicationId,
+            text: jdText,
+            expectedRevision: 0,
+            replace: false,
+          });
+        });
+        snapshotStatus = 'SAVED';
+      } catch {
+        // Never echo JD text/database errors; the workspace supports explicit saving later.
+        snapshotStatus = 'NOT_SAVED';
+      }
+    }
+    return { ...receipt, snapshotStatus };
   }
 
   /** Return bounded installation metadata for the authenticated workspace owner. */

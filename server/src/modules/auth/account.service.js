@@ -60,6 +60,7 @@ export function createAccountService({ db, revokeProviderTokens = null }) {
 
       // These models all have explicit user ownership and no encrypted token/secret columns.
       const models = [
+        'applicationSnapshot',
         'application', 'contact', 'applicationContact', 'touchpoint', 'captureEvent',
         'sourceReceipt', 'applicationEvent', 'companyAlias', 'reviewItem', 'actionTask',
         'notificationOutbox', 'coverageGap', 'botAction', 'auditLog', 'job',

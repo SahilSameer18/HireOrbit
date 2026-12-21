@@ -81,7 +81,12 @@ test('worker uses trusted contexts, durable queue, fixed transport, safe page ac
     if (failUpload) {
       throw new TypeError('network failed');
     }
-    return Response.json({ captureId: body.captureId, state: 'COMMITTED', applicationId: 'app-a' });
+    return Response.json({
+      captureId: body.captureId,
+      state: 'COMMITTED',
+      applicationId: 'app-a',
+      ...(body.jdText ? { snapshotStatus: 'SAVED' } : {}),
+    });
   };
   try {
     await import('../background/worker.js');
@@ -140,7 +145,27 @@ test('worker uses trusted contexts, durable queue, fixed transport, safe page ac
     await alarmListener({ name: 'hireorbit-capture-recovery' });
     assert.ok(alarms.length > 0);
     assert.equal(uploads.length, 2);
-    await send({ type: 'DISCONNECT' });
+    const jdText = 'Synthetic description marker - never persist this text';
+    const described = await send({
+      ...capture,
+      fields: { ...capture.fields, roleTitle: 'Different role' },
+      jdText,
+    });
+    assert.equal(described.result.snapshotStatus, 'SAVED');
+    assert.equal(uploads.at(-1).jdText, jdText);
+    assert.equal(JSON.stringify(data).includes(jdText), false);
+    assert.equal(JSON.stringify((await send({ type: 'EXPORT' })).result).includes(jdText), false);
+    failUpload = true;
+    const offline = await send({
+      ...capture,
+      fields: { ...capture.fields, roleTitle: 'Offline role' },
+      jdText,
+    });
+    assert.equal(offline.result.snapshotStatus, 'NOT_SAVED');
+    assert.equal(offline.result.queued, true);
+    assert.equal(JSON.stringify(data).includes(jdText), false);
+    assert.match((await send({ ...capture, jdText: 'x'.repeat(25001) })).error, /description/);
+    await send({ type: 'DISCONNECT', discardPending: true });
     assert.equal(data.credential, undefined);
     assert.equal(data.captureQueue.items.length, 0);
   } finally {

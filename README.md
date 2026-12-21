@@ -54,11 +54,13 @@ Core product invariants:
 - **Optional Telegram bot (`TELEGRAM_ENABLED=true`):** 10-minute hashed `/start` pairing, secret-header webhook verification, `GENERIC` (default) vs. `MINIMAL_DETAILS` privacy modes, commands (`/today`, `/followups`, `/interviews`, `/review`, `/status`, `/sync`, `/help`), daily briefings, and replay-safe `BotAction` inline callbacks.
 - **Browser extension (`0.2.0`, local unpacked MV3):** Scoped 90-day installation tokens, user-confirmed Saved/Applied capture, persistent multi-item queue with fenced claims and backoff, JSON queue export, and a 7-portal assisted capability registry (no real-site scraping or passive observers).
 
+- **Job-description snapshot:** One owner-scoped plain-text copy per application (25,000 characters), explicit revision-checked replacement, provenance and export/delete. Paste through the application detail or optional popup field; text stays out of offline queues.
+
 ### Planned / Deferred
 
 - **Hosted verification:** Public HTTPS deployment, live Google OAuth/Pub/Sub round-trip, deployed Cloudflare Cron execution, live Telegram webhook delivery, and closed-browser real-phone verification.
-- **Native extension `0.2.0` checks:** Reloading `0.2.0` unpacked in Edge with `alarms` permission, multi-item outage/restart drills, and `429`/revoked/lost-response runtime checks.
-- **Upcoming roadmap:** Optional single job-description snapshot (`ApplicationSnapshot`), mobile quick-paste / Telegram `/capture` / optional PWA & ICS export, reconciliation improvements, and basic analytics.
+- **Remaining native extension checks:** Full browser restart in an isolated profile, ambiguous Review UI and completion of revoked/lost-response drills. Native 0.2.0 pairing, JD, Saved/Applied, offline multi-item recovery and export passed. Automated fault-path tests pass.
+- **Upcoming roadmap:** Mobile quick-paste / Telegram `/capture` / optional PWA & ICS export, reconciliation improvements, and basic analytics.
 
 ## Quick Start
 
@@ -242,7 +244,21 @@ node --test extension/test/*.test.mjs
 3. Paste the 10-minute code into the extension popup. Installation tokens last 90 days and can be revoked anytime in Settings.
 4. To test the synthetic reader fixture, run `npm run fixture` inside `extension/` and open `http://localhost:4174/job?id=42`.
 5. **Assisted portal coverage:** Indeed, Instahyre, Naukri, Wellfound, LinkedIn, Cutshort, and Internshala use manual company/role entry with the safe current URL—no real-site DOM scraping, passive observers, or automatic Applied detection are enabled. The canonical registry is `server/src/config/platform-capabilities.json`.
-6. **Local queue guarantees:** Up to `100` entries / `1 MiB` persisted in `chrome.storage.local` before upload, `8` automatic retry attempts with exponential jitter + `Retry-After`, `7`-day retention on pending items, `24`-hour retention on acknowledged receipts, JSON export (excluding credentials), and strict installation/account isolation.
+6. **Optional description:** Expand Job description to paste text you want saved. It is sent once alongside an online capture and stored separately only after identity resolves. Offline/Review/failed description uploads require checking and explicitly saving later in **Application → Job description**. Clear draft affects only unsaved text; existing changed descriptions require explicit replacement in the workspace.
+7. **Local queue guarantees:** Up to `100` entries / `1 MiB` persisted in `chrome.storage.local` before upload, `8` automatic retry attempts with exponential jitter + `Retry-After`, `7`-day retention on pending items, `24`-hour retention on acknowledged receipts, JSON export (excluding credentials), and strict installation/account isolation.
+
+The snapshot API is `GET` / `PUT /api/v1/applications/:id/snapshot`. Writes require session + CSRF, text, `expectedRevision` (`0` for an empty snapshot) and `replace: true` for a changed saved copy. Snapshot changes never advance application stage. Account export includes the current copy; account deletion cascades it. Snapshot history/diffs are not retained.
+
+To create a private local archive after building (PowerShell):
+
+```powershell
+New-Item -ItemType Directory -Path extension/releases -Force | Out-Null
+Compress-Archive -Path extension/dist/* -DestinationPath extension/releases/hireorbit-capture-0.2.0.zip -Force
+```
+
+After synthetic browser verification, the server-side test account was removed. If the installed popup still shows test work, check/discard those synthetic entries and disconnect before pairing your personal workspace. Server deletion cannot erase offline browser storage.
+
+Archives are ignored by Git. Keep the local server/client running; this package has no deployed backend. Native pairing, Saved/Applied/JD, offline queue, export, worker recreation and automatic recovery passed; full browser restart and remaining fault/Review checks remain open; see the [Phase 4 verification record](docs/phases/PHASE_4_PLAN.md#45--46-verification-record--2026-12-21).
 
 ## API Overview
 
@@ -254,6 +270,7 @@ All workspace routes live under `/api/v1`, require session authentication (with 
 | Auth & Account | `POST /auth/invite/accept`, `POST /auth/login`, `POST /auth/logout`, `GET /me`, `PATCH /me/preferences`, `GET /account/export`, `DELETE /account` | Preferences reconcile pending briefings/quiet hours transactionally; export omits secrets |
 | Capture & Review | `POST /capture`, `GET /review`, `POST /review/:id/resolve`, `POST /audit/:id/undo` | Idempotent capture UUIDs, urgent-first review, compensating undo |
 | Records | `/applications`, `/applications/:id`, `/archive`, `/events`, `/touchpoints`, `/contacts`, `/tasks`, `/today`, `/coverage` | Cursor-paginated, version/generation-fenced mutations |
+| Job description | `GET /applications/:id/snapshot`, `PUT /applications/:id/snapshot` | Dedicated owner-only text endpoint; explicit version-checked replacement |
 | Notifications | `GET /notifications`, `POST /notifications/:id/read` | History feed (`channel`, `state`, `unreadOnly`); `ACCEPTED` on Telegram ≠ delivered/read |
 | Gmail *(optional)* | `POST /integrations/gmail/connect`, `GET .../callback`, `GET .../status`, `POST .../:id/sync`, `DELETE .../:id`, `POST /webhooks/gmail/pubsub`, `/requests`, `/applications/:id/conversations`, `/recognition/rules` | Mounted only when `GMAIL_ENABLED=true` |
 | Telegram *(optional)* | `POST /integrations/telegram/pair`, `POST .../disconnect`, `GET .../status`, `POST /webhooks/telegram` | Mounted only when `TELEGRAM_ENABLED=true`; webhook verifies secret header first |
@@ -374,10 +391,11 @@ When deploying:
 | Gmail OAuth, sync, parser, conversation requests | Complete (local) | Live Google OAuth/Pub/Sub & hosted cron deferred |
 | Guardian policies, outbox dispatcher, Telegram bot & UI | Complete (local) | Hosted HTTPS webhook, cold-start & closed-browser phone test deferred |
 | Browser extension pairing & reader/popup (`0.1.0`) | Verified in Edge | Unpacked Edge pairing, Saved→Applied, revocation verified |
-| Extension queue & 7-portal assisted registry (`0.2.0`) | Automated checks passing | Native Edge `0.2.0` reload, outage/restart & `429`/revoked drills open |
-| Optional JD snapshot, mobile capture, reconciliation, analytics | Planned | Phases 4.5–7 in master plan |
+| Extension queue & 7-portal assisted registry (`0.2.0`) | Automated checks passing | Native reload/pairing/JD, offline queue, export and worker/alarm recovery passed; full browser restart and remaining fault/Review checks open |
+| Single JD snapshot (4.5) | Implemented and verified locally | Paste-only; desktop and 375 × 667 emulated mobile save/error/retry checked |
+| Mobile capture, reconciliation, analytics | Planned | Phases 5–7 in master plan |
 
-Latest recorded test counts in [docs/DEVLOG.md](docs/DEVLOG.md): `125` backend tests (full Phase 4.1/4.2 bounded run), `11` targeted backend tests (Phase 4.3/4.4), `15` client tests, `17` extension tests, `30` parser holdout fixtures, and `15` spike tests.
+Latest Phase 4 checks in [docs/DEVLOG.md](docs/DEVLOG.md): **126 backend tests** (full bounded run, zero skips), **15 client tests**, **17 extension tests**, **30 parser holdout fixtures**, builds/lint/format/static checks and Prisma validation/status (**8 migrations**). Earlier spike results remain historical; live provider tests were not rerun for snapshot delivery.
 
 ## Documentation
 

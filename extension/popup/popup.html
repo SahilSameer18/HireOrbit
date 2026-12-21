@@ -55,6 +55,22 @@
               >Salary</label
             ><input id="salaryText" name="salaryText" maxlength="200" />
           </details>
+          <details>
+            <summary>Job description · optional</summary>
+            <label for="jdText">Paste description</label>
+            <textarea
+              id="jdText"
+              name="jdText"
+              rows="5"
+              maxlength="25000"
+              aria-describedby="jd-hint"
+            ></textarea>
+            <p id="jd-hint">
+              Saved separately when online. Not kept in the offline queue. Pasting this text
+              confirms you want it saved.
+            </p>
+            <button type="button" id="clear-description">Clear draft</button>
+          </details>
           <div class="capture-actions">
             <button type="submit" value="LISTING_SAVED">Save opportunity</button
             ><button type="submit" value="APPLICATION_CONFIRMED" class="primary">
@@ -99,6 +115,7 @@
         >
         <button id="disconnect">Disconnect this browser</button>
       </details>
+      <p id="snapshot-status" role="status" hidden></p>
       <p id="error" role="alert" hidden></p>
       <p id="status" role="status" aria-live="polite"></p>
     </main>

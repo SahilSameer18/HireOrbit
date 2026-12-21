@@ -63,6 +63,7 @@ export function createQueueView({ send, perform, onOutcome, refresh }) {
       status.className = 'queue-status';
       status.textContent = labels[item.state] || 'Needs attention';
       const causes = {
+        RATE_LIMITED: 'HireOrbit asked this browser to wait before retrying.',
         INVALID_INPUT:
           'Check the details, then export/remove this entry and create a corrected capture.',
         NETWORK: 'Connection interrupted. The original capture remains on this browser.',

@@ -3,7 +3,7 @@
 Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
 Naming: **HireOrbit** | Shared package (when needed): `@hireorbit/contracts` | Tagline: *"You apply. HireOrbit tracks. You act when something needs attention."*
 
-**Current state:** Phases 1–3 core are implemented and locally verified; external hosted gates remain open. Phase 4.1 installation pairing and 4.2 reader/popup are implemented and locally verified through the actual unpacked Edge extension; 4.3 persistent queue and 4.4 assisted capability registry are implemented and automatically tested. Native 0.2.0 queue/restart gates remain open. Later-phase entries are proposed paths unless marked `exists`.
+**Current state:** Phases 1–3 core are implemented and locally verified; external hosted gates remain open. Phase 4.1 installation pairing and 4.2 reader/popup are implemented and locally verified through the actual unpacked Edge extension; 4.3 persistent queue and 4.4 assisted capability registry are implemented and automatically tested. 4.5 paste-only snapshots and 4.6 regression/workspace UI/local packaging are delivered. Native 0.2.0 pairing/capture/JD and queue/worker recovery passed; full browser restart and remaining fault/Review checks remain open. Later-phase entries are proposed paths unless marked `exists`.
 
 > **Rule:** Add folders only when their phase begins. Do not pre-create empty Phase 1+ module scaffolds during Phase 0.
 
@@ -398,3 +398,13 @@ Phase 4 extension implementation is planned in [PHASE_4_PLAN.md](phases/PHASE_4_
 - `tests/fixtures/portals/assisted-states.json`: synthetic listing/apply/success/failure/layout states, not captured portal HTML.
 - `extension/test/{queue,transport,capabilities,build}.test.mjs` plus updated worker test: persistence/failure/policy/package checks. Existing backend extension tests cover portal inventory and exact-host channel attribution.
 - No database migration, new dependency, automatic portal observer or optional portal host permission was added. Native 0.2.0 runtime verification remains open in the active Phase 4 plan.
+
+
+### Phase 4.5 / 4.6 additions
+
+- `server/prisma/migrations/20261220160000_application_snapshot/`: additive single-snapshot table, owner-aware application foreign key, size/source/revision constraints and cascading deletion; eight migrations now applied locally.
+- `server/src/modules/applications/snapshot.{routes,controller,service,validation}.js`: dedicated owner/CSRF/revision-checked GET/PUT, plain-text normalization, metadata-only audit and current snapshot persistence. Constructed in `app.js` and reused by extension capture through a separate transaction.
+- `client/src/features/applications/ApplicationSnapshot.jsx`: on-demand Job description tab, read/paste/replace states, retained drafts and explicit conflict reconciliation. Existing `ApplicationPage.jsx` provides keyboard-accessible history/description tabs; styles extend `workspace.css`.
+- Extension worker/popup: optional pasted JD exists in memory for the matching first upload only; it never enters local queue storage. `extension.service.js` separates optional snapshot failure from durable capture success and never silently replaces changed text.
+- `server/test/phase4-snapshot.integration.test.js`: ownership, input boundaries, idempotence/concurrency, generic-payload exclusions, snapshot failure isolation and export/deletion coverage. Existing worker tests cover ephemeral description behavior.
+- `extension/releases/hireorbit-capture-0.2.0.zip`: generated private unpacked archive, ignored by Git. Source runtime structure and dependencies otherwise unchanged. Native pairing/capture/JD and queue/worker recovery passed; full browser restart and remaining fault/Review checks remain open; see the Phase 4 plan.

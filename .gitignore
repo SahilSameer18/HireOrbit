@@ -46,3 +46,6 @@ Desktop.ini
 
 # Local Cloudflare build/runtime state
 .wrangler/
+
+# Generated private unpacked extension archives
+/extension/releases/

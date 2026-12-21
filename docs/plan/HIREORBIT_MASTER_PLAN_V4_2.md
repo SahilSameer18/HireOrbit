@@ -4,7 +4,7 @@
 **Owner:** Sahil Sameer Siddique  
 **Updated:** 13 December 2026
 
-**Status:** Phases 1–3 core are implemented and locally verified; live/hosted gates remain open. Phase 4.1 pairing and 4.2 reader/popup are implemented and locally verified in the actual unpacked Edge extension; 4.3 queue and 4.4 assisted capture are implemented and automatically tested; native 0.2.0 queue/restart gates and 4.5–4.6 remain open. Detailed evidence is recorded in the phase plans and development log.
+**Status:** Phases 1–3 core are implemented and locally verified; live/hosted gates remain open. Phase 4.1 pairing and 4.2 reader/popup are implemented and locally verified in the actual unpacked Edge extension; 4.3 queue and 4.4 assisted capture are implemented and automatically tested; 4.5 paste-only snapshots and 4.6 regression/workspace UI/packaging checks are delivered. Native 0.2.0 pairing, Saved/Applied/JD, offline multi-item queue/export and worker/alarm recovery passed. Full browser restart and remaining native fault/Review checks remain open. Detailed evidence is recorded in the phase plans and development log.
 
 **Audience:** Sahil and a small invite-only circle of friends. No public launch planned.  
 **Budget:** ₹0 additional service expenditure; no automatic paid upgrades.  
@@ -354,6 +354,8 @@ Acceptance: fixture-confirmed submissions capture exactly once; listing views an
 Postings can disappear before interviews. Save permitted plain-text job requirements without treating a description as proof of submission.
 
 **Sources and consent:** user-initiated extension save on a permitted page or user-pasted/shared job description. Gmail parsing may extract necessary structured fields transiently, but never store raw email bodies, subjects, snippets or attachments. Do not archive email text automatically or send private data to external AI. Additional explicitly approved JD sources can be considered later only if permitted and compatible with the no-raw-mail rule. No passive JD capture or arbitrary server-side URL fetching.
+
+**Current Phase 4 delivery:** user paste only, explicitly approved by the owner. No real portal reading or selected-text extraction is enabled. The following extraction priority remains a future permitted-source contract, not a shipped portal capability.
 
 **Extraction priority:**
 1. Explicitly highlighted permitted text.
@@ -1166,13 +1168,13 @@ Files: `server/src/modules/{tasks,notifications,integrations/telegram}`, `server
 
 ## Phase 4 — Desktop capture engine (3–5 focused blocks)
 
-Detailed implementation and popup-state plan: [PHASE_4_PLAN.md](../phases/PHASE_4_PLAN.md). Six subphases are defined; 4.1 and 4.2 are locally verified, including actual unpacked Edge pairing and fixture captures. The owner chose assisted capture for seven portals (manual fields plus URL; no real-site reading/automatic observation). Queue and capability implementation passed automated checks; native 0.2.0 reload/queue/restart verification remains open. Optional P1 snapshot inclusion remains undecided.
+Detailed implementation and popup-state plan: [PHASE_4_PLAN.md](../phases/PHASE_4_PLAN.md). Six subphases are defined; 4.1 and 4.2 are locally verified, including actual unpacked Edge pairing and fixture captures. The owner chose assisted capture for seven portals (manual fields plus URL; no real-site reading/automatic observation). Queue and capability implementation passed automated checks; native 0.2.0 reload/queue/restart verification remains open. The owner included the single P1 snapshot: paste-only workspace/popup saving, verified in 4.5. Full regression, desktop/mobile workspace checks and local packaging passed in 4.6; native pairing, capture/JD and queue/worker recovery passed; full browser restart and remaining fault/Review gates remain open.
 
 Dependencies: Phase 1. Goal: reduce actual logging effort on the job sites you use.
 
 - [x] Extension token pairing, revocation, scope checks and rate limits (4.1).
 - [x] Generic user-initiated capture on the permitted local synthetic fixture, with Saved versus Applied choice and editable extracted fields; real portals remain gated by 4.4.
-- [ ] **Single saved job-description snapshot (P1, §5.5):** one-row `ApplicationSnapshot` migration, extraction priority tests, plain-text conversion, popup indicator/clear, `GET`/`PUT /applications/:id/snapshot`, explicit replacement with revision check, XSS/size/export/delete tests. No versions or diffs in v1.
+- [x] **Single saved job-description snapshot (P1, §5.5; paste-only delivery):** one-row `ApplicationSnapshot` migration, extraction priority tests, plain-text conversion, popup indicator/clear, `GET`/`PUT /applications/:id/snapshot`, explicit replacement with revision check, XSS/size/export/delete tests. No versions or diffs in v1.
 - [x] Start with the owned-fixture reader; deliver an exact-host capability registry and assisted fallback for seven portals, with synthetic state fixtures (4.4). No real portal reader is enabled.
 - [x] Ship the owner-selected assisted capture mode honestly: seven manual portal entries, explicit Saved/Applied and no automatic observation. Automatic adapters/permission opt-in remain deferred.
 - [x] Implement persistent bounded queue, immutable capture UUIDs, receipts, retries, offline/error status, export/discard and ownership fencing (4.3). Automated checks pass; native offline/restart verification is still an open gate.

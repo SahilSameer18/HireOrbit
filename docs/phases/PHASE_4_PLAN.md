@@ -3,9 +3,9 @@
 Canonical specification [master plan](../plan/HIREORBIT_MASTER_PLAN_V4_2.md), sections 5, 13, 14, 16 and Phase 4 of section 17.
 Previous phase [Phase 3](PHASE_3_PLAN.md). Supporting references [folder structure](../FOLDER_STRUCTURE.md) and [DEVLOG](../DEVLOG.md).
 
-**Status — 4.1–4.2 verified locally in unpacked Edge. 4.3 persistent queue and 4.4 assisted portal capture are implemented and pass automated checks. Native 0.2.0 update/queue walkthrough and real worker/browser restart gates remain open; see the pending checklist below. 4.5–4.6 remain open. Nothing is deployed.**
+**Status — Phase 4 implementation is delivered through 4.5, with 4.6 automated regression, desktop/mobile workspace checks and local packaging completed. Native 0.2.0 reload, pairing, Saved/Applied/JD, queue export, offline persistence, worker recreation and automatic recovery passed. Full browser restart and the remaining native fault/Review checks below remain open. No deployment or publishing occurred.**
 
-The six subphases retain the approved pearl/ink theme and bundled Aspekta. The owner selected **assisted capture**: open the popup, verify or enter details, explicitly confirm Saved/Applied. Real portal extraction and automatic confirmation are outside this delivery. The optional P1 job-description snapshot still requires a decision before 4.5.
+The six subphases retain the approved pearl/ink theme and bundled Aspekta. The owner selected **assisted capture**: open the popup, verify or enter details, explicitly confirm Saved/Applied. Real portal extraction and automatic confirmation are outside this delivery. The owner approved the optional P1 job-description snapshot in 4.5, delivered through explicit paste without expanding real-site reading permissions.
 
 ## Outcome and boundaries
 
@@ -88,7 +88,8 @@ Automated backend/reader/worker checks cover the items below. The real unpacked 
 - [x] Server acceptance/client-response loss preserves the original UUID and resolves one receipt in deterministic tests; backend idempotency integration checks pass separately.
 - [x] Concurrent enqueue/claims, stale responses, storage errors, retry limits, capacity and retention tests pass.
 - [x] Revoked credentials, installation binding, reconnect and explicit discard prevent silent account transfer.
-- [ ] Native 0.2.0 popup close/reopen, offline multi-item capture, worker termination and full browser restart verified end to end.
+- [x] Native 0.2.0 multi-item outage, popup close/reopen, extension reload/worker recreation and automatic alarm recovery passed.
+- [ ] Full browser restart in an isolated profile remains unverified; unrelated user tabs were preserved.
 
 ## 4.4 — Capability registry and assisted portal capture
 
@@ -108,29 +109,29 @@ Automated backend/reader/worker checks cover the items below. The real unpacked 
 - [x] Missing/ambiguous page identity falls back to editable manual fields; no invented success.
 - [x] Assisted capture is explicitly recorded as the delivered mode for all seven portals.
 - [x] Registry changes cannot silently enable observation or reading on unknown/real hosts.
-- [ ] Native 0.2.0 popup manual-entry and Coverage walkthrough checked after manifest reload.
+- [x] Native 0.2.0 manual-entry popup and desktop/mobile Coverage walkthrough passed after reload.
 
 Automatic adapter extraction/confirmation, optional portal permissions and live site observer validation are **deferred by the assisted-capture scope decision**, not marked as implemented.
 
-## 4.5 — Optional single saved job description
+## 4.5 — Single saved job description (included)
 
-**Scope decision pending.** The master marks this feature P1. If deferred, record that decision and proceed with core verification in 4.6.
+**Implemented and verified.** The owner approved inclusion. Delivery uses user-pasted text in the workspace/popup; highlighted-text, real-site JSON-LD and adapter description extraction remain disabled under the assisted scope.
 
-### Implementation if included
+### Implemented contract
 
 1. Add one owner-aware ApplicationSnapshot per application with plain text capped at 25,000 characters, source, capture time, content hash and revision.
-2. Extract only after user activation and consent. Priority is highlighted permitted text, permitted JobPosting structured data, then the allowed adapter's description extractor. Metadata alone supplies identity only.
+2. Accept explicit user-pasted text only. Source is server-assigned USER_PASTE and the source URL comes from the owned application. No automatic extraction, raw-mail input path, page fetching or new host permission is added.
 3. Keep JD text out of general capture envelopes, audit content, durable jobs and persistent extension queues. Optional capture-request JD fields go directly to the dedicated snapshot path only when identity resolves safely.
 4. Preserve core capture success independently of snapshot upload. On offline capture or unresolved identity, show that the description was not saved and offer explicit saving later.
-5. Identical content is a no-op. Changed content requires explicit replacement and owner/revision checks. Define how the popup Clear control affects an unsaved draft versus a persisted snapshot before implementation.
+5. Identical content is a no-op. Changed content requires replace=true plus expectedRevision. Popup Clear draft affects only its unsaved textarea; no persisted snapshot delete is implied. The extension can fill an empty snapshot or confirm identical content; it cannot replace changed existing text. Use the workspace to review and explicitly replace it.
 6. Implement GET/PUT /applications/:id/snapshot and application-detail display, provenance and export/delete integration. Render plain text under CSP.
 
 ### Exit checks
 
-- [ ] Save/read after source removal, identical saves and explicit replacement work.
-- [ ] Concurrent/stale replacements, oversized text and cross-owner access are rejected.
-- [ ] Script-like text stays inert. List responses/logs/general queues contain no JD text.
-- [ ] Export/delete includes the snapshot, and raw Gmail content never enters this feature.
+- [x] Save/read independent of the original posting, identical saves and explicit replacement pass.
+- [x] Concurrent/stale replacements, oversized text and cross-owner access are rejected.
+- [x] Script-like text stays inert. Snapshot regression tests confirm generic records, receipts, audit and jobs exclude JD text; worker tests confirm queue/storage/export exclusion.
+- [x] Account export/delete includes snapshots. This feature adds no Gmail text persistence path.
 
 ## Popup design contract
 
@@ -171,13 +172,13 @@ Expose Open Today when connected. Avoid automatic mode switches and success labe
 
 ### Final exit checks
 
-- [ ] One allowed-site or explicitly confirmed assisted capture reaches a durable record with minimal typing.
+- [x] Explicit assisted Saved/Applied capture reaches durable records through the native popup.
 - [ ] Queue/restart/timeout and false-submission scenarios pass with accurate UI outcomes.
-- [ ] Installation auth, owner isolation, revocation, export/delete and cross-source matching pass.
-- [ ] Popup state walkthrough and workspace integration are verified with synthetic data.
-- [ ] Optional snapshot is verified or explicitly deferred.
-- [ ] Installation/update instructions and documentation match the implementation.
-- [ ] External release gates are reported with their actual verification status.
+- [x] Automated installation auth, owner isolation, revocation, export/delete and cross-source matching pass; native runtime gates remain separate.
+- [x] Native pairing, editable/validation, Saved/Applied/JD, offline queue, receipt links and export were verified with synthetic data. Native ambiguous Review remains a separate follow-up.
+- [x] Optional snapshot is implemented and verified with paste-only scope.
+- [x] Installation/update instructions, generated local archive and documentation match the implementation.
+- [x] External/native release gates are reported with their actual verification status.
 
 ## Proposed responsibilities
 
@@ -193,7 +194,7 @@ Expose Open Today when connected. Avoid automatic mode switches and success labe
 ## Decisions before implementation
 
 - [x] Owner chose assisted capture for seven portals; no first automatic adapter is enabled.
-- [ ] Confirm whether the P1 snapshot is included in this phase.
+- [x] Owner approved the single P1 snapshot; user paste is implemented.
 - [x] Finalize popup action wording and optional-field expansion against the mockups.
 - [x] Specify pairing issuance/redemption, installation status and queue ownership/retention contracts in 4.1.
 
@@ -209,7 +210,7 @@ Expose Open Today when connected. Avoid automatic mode switches and success labe
 - Reader bounds JSON-LD parsing and rejects conflicting postings into manual correction; it preserves the current job URL rather than trusting arbitrary canonical links. Optional fields remain editable. Navigation/tab-change checks prevent combining identities. No job-description snapshot is implemented.
 - Popup states include Connect, reading geometry, editable capture, validation, Saved, Applied, duplicate/Review receipts, retained upload and explicit disconnect/discard controls. Revocation invalidates upload authorization; the server cannot erase offline browser storage remotely. Local disconnect removes the browser credential; server revocation remains an explicit Settings action.
 
-Verification details and actual remaining gates are recorded in [DEVLOG](../DEVLOG.md). Local build/install/fixture instructions are in [README](../../README.md#browser-extension-local-phase-41--44).
+Verification details and actual remaining gates are recorded in [DEVLOG](../DEVLOG.md). Local build/install/fixture instructions are in [README](../../README.md#browser-extension-extension-local-unpacked-020).
 
 ### Native Edge verification — 2026-12-20
 
@@ -229,3 +230,15 @@ Previous 0.1.0 pairing/Saved→Applied/revocation results remain historical evid
 5. Exercise 429, revoked credentials and an accepted-but-lost response in the real runtime; verify queue text never claims server success or automatic retry after a terminal failure.
 
 These are verification limitations; 4.5 optional snapshots and 4.6 complete end-to-end/release checks remain separate future work. No deployment is authorized.
+
+
+## 4.5 / 4.6 verification record — 2026-12-21
+
+- Full backend: `REQUIRE_DB_TESTS=1 node --test --test-concurrency=2` — **126 passed, zero failures/skips**. Snapshot integration covers owner/CSRF/schema limits, same-content no-op, simultaneous/stale replacements, unchanged application version, dedicated-only text reads, extension capture independence during injected snapshot failure, immutable existing descriptions, export and cascading deletion.
+- Extension: **17 passed**, including ephemeral JD transmission, NOT_SAVED on outage, no JD in persistent storage/export and native-package integrity. Client: **15 passed**; lint, format and builds pass. Root static checks and 30 sanitized parser holdout fixtures pass. Prisma generation/validation pass; all **8 migrations** are applied to the configured development database.
+- Real Edge workspace UI: synthetic owner signed in, Quick capture created a Saved application, Job description empty/editor/save/read states passed. Literal script-like text remained inert. Explicit replacement checkbox was required. A controlled local backend outage produced an error with the edited draft preserved; retry after restart saved the replacement. Desktop and iPhone SE **375 × 667 emulated viewport** layouts were inspected. Coverage rendered all seven manual portal entries; no native-device claim is made.
+- Built and inspected ignored `extension/releases/hireorbit-capture-0.2.0.zip`. It contains only unpacked runtime/font/theme/registry files, not credentials, test accounts or source test fixtures. README documents rebuilding/reloading and local archive creation.
+- The owner confirmed local installation/testing. The initial empty Edge inventory was transient while loading; the refreshed inventory showed existing 0.2.0, which was reloaded successfully. No duplicate installation was needed. Native pairing, manual entry, optional JD save and Saved→Applied passed; database inspection confirmed one Applied native application with two captures and one snapshot.
+- Native queue drill: stopped the local backend, queued two different opportunities (one with optional JD), observed two local pending captures and honest unsaved-JD guidance, closed the popup and reloaded the extension. Both pending entries survived. Restoring the backend produced automatic recovery with zero pending and one Saved application per opportunity. The offline description was absent server-side. Downloaded/exported four queue entries; verified no credential or JD text. A loopback-only fault harness exercised a real 429 response; further fault details are in DEVLOG.
+- Remaining native checks: full browser restart in an isolated profile, ambiguous Review UI, and revoked/lost-response completion unless separately recorded in DEVLOG. Existing automated tests cover these underlying contracts; do not treat them as native runtime verification. Unrelated user tabs were preserved.
+- Phase 4's implementation, automated checks, workspace UI checks, packaging and docs are delivered. Native release gates above remain unchecked. Hosted Google/Telegram/cron validation remains separately deferred. Nothing deployed, committed or pushed.

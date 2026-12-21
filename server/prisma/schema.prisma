@@ -253,6 +253,7 @@ model User {
 
   sessions               Session[]
   applications           Application[]
+  applicationSnapshots   ApplicationSnapshot[]
   contacts               Contact[]
   captureEvents          CaptureEvent[]
   sourceReceipts         SourceReceipt[]
@@ -331,6 +332,7 @@ model Application {
   touchpoints          Touchpoint[]
   events               ApplicationEvent[]
   tasks                ActionTask[]
+  snapshot             ApplicationSnapshot?
   applicationThreads   ApplicationThread[]
   conversationRequests ConversationRequest[]
 
@@ -925,4 +927,23 @@ model ExtensionPairing {
   session    Session   @relation(fields: [sessionId, userId], references: [id, userId], onDelete: Cascade)
 
   @@index([userId, expiresAt])
+}
+
+
+model ApplicationSnapshot {
+  id            String   @id @default(cuid())
+  userId        String
+  applicationId String   @unique
+  text          String
+  source        String   @default("USER_PASTE")
+  sourceUrl     String?
+  contentHash   String
+  revision      Int      @default(1)
+  capturedAt    DateTime @default(now())
+
+  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  application Application @relation(fields: [applicationId, userId], references: [id, userId], onDelete: Cascade)
+
+  @@unique([applicationId, userId])
+  @@index([userId])
 }

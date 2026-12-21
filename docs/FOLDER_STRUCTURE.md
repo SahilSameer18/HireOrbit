@@ -3,7 +3,7 @@
 Canonical plan: [HIREORBIT_MASTER_PLAN_V4_2.md](plan/HIREORBIT_MASTER_PLAN_V4_2.md)  
 Naming: **HireOrbit** | Shared package (when needed): `@hireorbit/contracts` | Tagline: *"You apply. HireOrbit tracks. You act when something needs attention."*
 
-**Current state:** Phases 1–3 core are implemented and locally verified; external hosted gates remain open. Phase 4.1 installation pairing and 4.2 reader/popup are implemented and locally verified through the actual unpacked Edge extension; 4.3 persistent queue and 4.4 assisted capability registry are implemented and automatically tested. 4.5 paste-only snapshots and 4.6 regression/workspace UI/local packaging are delivered. Native 0.2.0 pairing/capture/JD and queue/worker recovery passed; full browser restart and remaining fault/Review checks remain open. Later-phase entries are proposed paths unless marked `exists`.
+**Current state:** Phases 1–3 core are implemented and locally verified; external hosted gates remain open. Phase 4.1 installation pairing and 4.2 reader/popup are implemented and locally verified through the actual unpacked Edge extension; 4.3 persistent queue and 4.4 assisted capability registry are implemented and automatically tested. 4.5 paste-only snapshots and 4.6 regression/workspace UI/local packaging are delivered. Phase 4 local verification is complete: native Edge walkthrough and isolated Chromium restart, replay, Review and revocation/discard passed. Later-phase entries are proposed paths unless marked `exists`.
 
 > **Rule:** Add folders only when their phase begins. Do not pre-create empty Phase 1+ module scaffolds during Phase 0.
 
@@ -43,7 +43,7 @@ HireOrbit/
 │   │   ├── emails/                     [Day 1: committed sanitized email fixtures]
 │   │   ├── portals/                    [Phase 4: synthetic portal HTML fixtures]
 │   │   └── private/                    [Day 1, gitignored: raw Phase 0 samples only]
-│   └── e2e/                            [Phase 4/8: Playwright + unpacked MV3 Chromium]
+│   └── e2e/phase4-browser.mjs          [exists: isolated real-MV3 restart/replay/Review/revocation acceptance harness]
 │
 ├── client/                             [Day 1]
 │   ├── index.html
@@ -397,7 +397,7 @@ Phase 4 extension implementation is planned in [PHASE_4_PLAN.md](phases/PHASE_4_
 - `extension/popup/queue-view.js`: expandable queue rendering, stable focus, per-item retry/open/confirmed removal; main popup module owns editable form and export.
 - `tests/fixtures/portals/assisted-states.json`: synthetic listing/apply/success/failure/layout states, not captured portal HTML.
 - `extension/test/{queue,transport,capabilities,build}.test.mjs` plus updated worker test: persistence/failure/policy/package checks. Existing backend extension tests cover portal inventory and exact-host channel attribution.
-- No database migration, new dependency, automatic portal observer or optional portal host permission was added. Native 0.2.0 runtime verification remains open in the active Phase 4 plan.
+- No database migration, new dependency, automatic portal observer or optional portal host permission was added. The remaining native runtime checks were closed by the isolated acceptance runner below.
 
 
 ### Phase 4.5 / 4.6 additions
@@ -407,4 +407,10 @@ Phase 4 extension implementation is planned in [PHASE_4_PLAN.md](phases/PHASE_4_
 - `client/src/features/applications/ApplicationSnapshot.jsx`: on-demand Job description tab, read/paste/replace states, retained drafts and explicit conflict reconciliation. Existing `ApplicationPage.jsx` provides keyboard-accessible history/description tabs; styles extend `workspace.css`.
 - Extension worker/popup: optional pasted JD exists in memory for the matching first upload only; it never enters local queue storage. `extension.service.js` separates optional snapshot failure from durable capture success and never silently replaces changed text.
 - `server/test/phase4-snapshot.integration.test.js`: ownership, input boundaries, idempotence/concurrency, generic-payload exclusions, snapshot failure isolation and export/deletion coverage. Existing worker tests cover ephemeral description behavior.
-- `extension/releases/hireorbit-capture-0.2.0.zip`: generated private unpacked archive, ignored by Git. Source runtime structure and dependencies otherwise unchanged. Native pairing/capture/JD and queue/worker recovery passed; full browser restart and remaining fault/Review checks remain open; see the Phase 4 plan.
+- `extension/releases/hireorbit-capture-0.2.0.zip`: generated private unpacked archive, ignored by Git. Source runtime structure and dependencies otherwise unchanged. Native UI and isolated-browser restart/replay/Review/revocation checks passed; see the Phase 4 plan.
+
+
+### Phase 4 remaining-browser acceptance checks
+
+- `tests/e2e/phase4-browser.mjs`: optional explicit acceptance runner. Its actual browser-action popup uses Chrome target sessions for DOM actions only; credentials/queue state are never seeded or edited by the harness. Fresh Chromium profile, real backend transactions, controlled loopback faults and normal alarm timing cover the four remaining checks.
+- `server/logs/phase4-browser-run/`: ignored optional Playwright/browser cache and outcome report. Fresh profiles and synthetic owners are removed in `finally`; no production dependency or personal browser profile is changed. Setup/run commands are in README.

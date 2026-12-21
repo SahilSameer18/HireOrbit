@@ -3,7 +3,7 @@
 Canonical specification [master plan](../plan/HIREORBIT_MASTER_PLAN_V4_2.md), sections 5, 13, 14, 16 and Phase 4 of section 17.
 Previous phase [Phase 3](PHASE_3_PLAN.md). Supporting references [folder structure](../FOLDER_STRUCTURE.md) and [DEVLOG](../DEVLOG.md).
 
-**Status — Phase 4 implementation is delivered through 4.5, with 4.6 automated regression, desktop/mobile workspace checks and local packaging completed. Native 0.2.0 reload, pairing, Saved/Applied/JD, queue export, offline persistence, worker recreation and automatic recovery passed. Full browser restart and the remaining native fault/Review checks below remain open. No deployment or publishing occurred.**
+**Status — Phase 4 (4.1–4.6) is complete for the approved local assisted-capture scope. The remaining restart, uncertain-response replay, ambiguous Review and revoked-credential checks passed in an isolated Chromium profile using the actual extension worker/action popup and local backend. Existing Edge tabs/profile were not touched. Hosted/provider gates from earlier phases remain deferred; nothing is deployed or published.**
 
 The six subphases retain the approved pearl/ink theme and bundled Aspekta. The owner selected **assisted capture**: open the popup, verify or enter details, explicitly confirm Saved/Applied. Real portal extraction and automatic confirmation are outside this delivery. The owner approved the optional P1 job-description snapshot in 4.5, delivered through explicit paste without expanding real-site reading permissions.
 
@@ -89,7 +89,7 @@ Automated backend/reader/worker checks cover the items below. The real unpacked 
 - [x] Concurrent enqueue/claims, stale responses, storage errors, retry limits, capacity and retention tests pass.
 - [x] Revoked credentials, installation binding, reconnect and explicit discard prevent silent account transfer.
 - [x] Native 0.2.0 multi-item outage, popup close/reopen, extension reload/worker recreation and automatic alarm recovery passed.
-- [ ] Full browser restart in an isolated profile remains unverified; unrelated user tabs were preserved.
+- [x] Full isolated browser process exit/relaunch preserves two queued captures; actual browser alarms recover both without duplicates.
 
 ## 4.4 — Capability registry and assisted portal capture
 
@@ -173,9 +173,9 @@ Expose Open Today when connected. Avoid automatic mode switches and success labe
 ### Final exit checks
 
 - [x] Explicit assisted Saved/Applied capture reaches durable records through the native popup.
-- [ ] Queue/restart/timeout and false-submission scenarios pass with accurate UI outcomes.
+- [x] Queue/restart/uncertain-response and false-submission checks pass with accurate UI outcomes; real action-popup replay returns Already recorded for the original UUID.
 - [x] Automated installation auth, owner isolation, revocation, export/delete and cross-source matching pass; native runtime gates remain separate.
-- [x] Native pairing, editable/validation, Saved/Applied/JD, offline queue, receipt links and export were verified with synthetic data. Native ambiguous Review remains a separate follow-up.
+- [x] Native pairing, editable/validation, Saved/Applied/JD, offline queue, receipt links and export were verified with synthetic data. Isolated action-popup Review routing/resolution and revocation/discard also passed.
 - [x] Optional snapshot is implemented and verified with paste-only scope.
 - [x] Installation/update instructions, generated local archive and documentation match the implementation.
 - [x] External/native release gates are reported with their actual verification status.
@@ -219,9 +219,9 @@ With explicit owner approval, loaded `extension/dist` through Edge’s Load unpa
 Settings showed the installation and successfully revoked it. The next native-popup upload was rejected with reconnect guidance and retained the pending capture. Closing/reopening the popup preserved it. Disconnect without explicit discard was blocked; explicit discard/disconnect returned the popup to Connect. Removed the synthetic owner and its records, leaving the extension installed and locally disconnected. Restored Developer mode to its previous off setting and closed test tabs. Full browser restart, worker-termination, automatic retry and live portal checks remain later-phase gates. Nothing was deployed or committed.
 
 
-## Pending native verification — 0.2.0
+## Earlier native verification checklist — 0.2.0 (closed below)
 
-Previous 0.1.0 pairing/Saved→Applied/revocation results remain historical evidence, not validation of the new queue. Reload attempts in Edge were interrupted by computer-use physical-Escape stop signals; no successful 0.2.0 manifest reload was observed. Per the owner's instruction, finish automated checks/docs and leave these gates explicit:
+Previous 0.1.0 pairing/Saved→Applied/revocation results remain historical evidence, not validation of the new queue. Reload attempts in Edge were interrupted by computer-use physical-Escape stop signals; no successful 0.2.0 manifest reload was observed. This historical checklist is superseded by the completed isolated-browser verification record below:
 
 1. Reload `extension/dist` in Edge; confirm version 0.2.0 and the alarms permission. Keep Developer mode on for the unpacked build (turning it off disabled this build during testing).
 2. Pair a synthetic account, verify pearl/Aspekta layout, keyboard/focus/scroll behavior and Coverage's seven manual portal entries. Check manual fields and safe URL fallback without injecting scripts on real portals.
@@ -229,7 +229,7 @@ Previous 0.1.0 pairing/Saved→Applied/revocation results remain historical evid
 4. Terminate/restart the native service worker and restart the browser; restore the backend and verify alarm recovery, durable receipt links and no duplicate application/event. Do not close unrelated unsaved user tabs to force this check.
 5. Exercise 429, revoked credentials and an accepted-but-lost response in the real runtime; verify queue text never claims server success or automatic retry after a terminal failure.
 
-These are verification limitations; 4.5 optional snapshots and 4.6 complete end-to-end/release checks remain separate future work. No deployment is authorized.
+This earlier checklist was completed by the 4.5/4.6 deliveries and isolated-browser closure below. No deployment is authorized.
 
 
 ## 4.5 / 4.6 verification record — 2026-12-21
@@ -240,5 +240,17 @@ These are verification limitations; 4.5 optional snapshots and 4.6 complete end-
 - Built and inspected ignored `extension/releases/hireorbit-capture-0.2.0.zip`. It contains only unpacked runtime/font/theme/registry files, not credentials, test accounts or source test fixtures. README documents rebuilding/reloading and local archive creation.
 - The owner confirmed local installation/testing. The initial empty Edge inventory was transient while loading; the refreshed inventory showed existing 0.2.0, which was reloaded successfully. No duplicate installation was needed. Native pairing, manual entry, optional JD save and Saved→Applied passed; database inspection confirmed one Applied native application with two captures and one snapshot.
 - Native queue drill: stopped the local backend, queued two different opportunities (one with optional JD), observed two local pending captures and honest unsaved-JD guidance, closed the popup and reloaded the extension. Both pending entries survived. Restoring the backend produced automatic recovery with zero pending and one Saved application per opportunity. The offline description was absent server-side. Downloaded/exported four queue entries; verified no credential or JD text. A loopback-only fault harness exercised a real 429 response; further fault details are in DEVLOG.
-- Remaining native checks: full browser restart in an isolated profile, ambiguous Review UI, and revoked/lost-response completion unless separately recorded in DEVLOG. Existing automated tests cover these underlying contracts; do not treat them as native runtime verification. Unrelated user tabs were preserved.
-- Phase 4's implementation, automated checks, workspace UI checks, packaging and docs are delivered. Native release gates above remain unchecked. Hosted Google/Telegram/cron validation remains separately deferred. Nothing deployed, committed or pushed.
+- The remaining restart, Review and revocation/lost-response checks were subsequently completed in the isolated-browser closure below. The earlier partial result remains historical context. Unrelated user tabs were preserved.
+- Phase 4 implementation, automated checks, workspace UI, packaging, documentation and remaining local runtime gates are complete. Hosted Google/Telegram/cron validation remains separately deferred. Nothing deployed, committed or pushed.
+
+
+## Isolated browser closure — 2026-12-21
+
+`tests/e2e/phase4-browser.mjs` passed all five acceptance groups against the real local backend and actual unpacked MV3 action popup in headless Chromium 161 (Playwright 1.66.1). A fresh persistent profile was created under ignored test logs; no existing Edge/Chrome profile was opened, copied, changed or closed.
+
+- **Pairing:** normal Settings pairing and action-popup Connect completed. Opening the popup as an ordinary browser tab was correctly rejected by the trusted-sender guard; the runner attaches to the actual browser-action popup instead. Production sender validation was unchanged.
+- **Full restart:** with the proxy/backend connection stopped, two opportunities were queued. The browser process fully exited (PID no longer existed); a different process reopened the same test profile. Normal browser alarms recovered both captures to zero pending. Database counts showed exactly two applications and two captures. Retry timestamps were not edited or accelerated.
+- **Lost response:** a loopback-only proxy dropped one real committed acknowledgement. The browser replayed the same UUID and the popup displayed Already recorded. Exactly one capture row and one application event existed. Chromium automatically replayed the failed HTTP exchange in this run; the runner also supports explicit popup Retry when the pending state is exposed.
+- **Review:** two plausible existing applications remained unchanged until explicit resolution. The popup showed Saved for review, Open Review reached the actual workspace, and Create separate application created a third application while both original stages/versions remained unchanged.
+- **Revocation:** Settings Revoke invalidated the installation. The next popup capture showed reconnect guidance and remained local; database capture count did not increase. Disconnect without discard was rejected; explicit discard/disconnect returned the popup to Connect.
+- **Cleanup:** the runner closed its browser/servers, removed its exact synthetic owner and fresh profile, and wrote a credential-free outcome report under ignored `server/logs/phase4-browser-run/report.json`. Temporary runtime/browser binaries remain only as ignored test tooling. README contains repeatable commands. All four remaining local checks are now closed; no hosted release claim is made.

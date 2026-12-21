@@ -59,7 +59,7 @@ Core product invariants:
 ### Planned / Deferred
 
 - **Hosted verification:** Public HTTPS deployment, live Google OAuth/Pub/Sub round-trip, deployed Cloudflare Cron execution, live Telegram webhook delivery, and closed-browser real-phone verification.
-- **Remaining native extension checks:** Full browser restart in an isolated profile, ambiguous Review UI and completion of revoked/lost-response drills. Native 0.2.0 pairing, JD, Saved/Applied, offline multi-item recovery and export passed. Automated fault-path tests pass.
+- **Local Phase 4 verification complete:** native Edge walkthrough plus isolated Chromium action-popup checks cover full browser restart, lost-response replay, ambiguous Review and revoked credentials. Hosted/provider verification remains separate.
 - **Upcoming roadmap:** Mobile quick-paste / Telegram `/capture` / optional PWA & ICS export, reconciliation improvements, and basic analytics.
 
 ## Quick Start
@@ -258,7 +258,23 @@ Compress-Archive -Path extension/dist/* -DestinationPath extension/releases/hire
 
 After synthetic browser verification, the server-side test account was removed. If the installed popup still shows test work, check/discard those synthetic entries and disconnect before pairing your personal workspace. Server deletion cannot erase offline browser storage.
 
-Archives are ignored by Git. Keep the local server/client running; this package has no deployed backend. Native pairing, Saved/Applied/JD, offline queue, export, worker recreation and automatic recovery passed; full browser restart and remaining fault/Review checks remain open; see the [Phase 4 verification record](docs/phases/PHASE_4_PLAN.md#45--46-verification-record--2026-12-21).
+Archives are ignored by Git. Keep the local server/client running; this package has no deployed backend. Phase 4 local verification passed, including pairing, Saved/Applied/JD, offline queue/export, full isolated browser restart, original-UUID replay, Review and revocation; see the [Phase 4 verification record](docs/phases/PHASE_4_PLAN.md#45--46-verification-record--2026-12-21).
+
+### Isolated extension acceptance checks
+
+`tests/e2e/phase4-browser.mjs` runs the actual MV3 worker/action popup in a fresh Chromium profile. It verifies a full browser-process restart with two offline captures, original-UUID replay after a dropped acknowledgement, ambiguous Review resolution and revoked-credential recovery. No existing Edge/Chrome profile is read or reused.
+
+Start the client at `http://localhost:5173`, leave local ports 3000/3001 free, and use the configured development/test PostgreSQL database. The harness starts its own loopback backend/proxy, creates one synthetic account and removes that account/profile in `finally`. It aborts on occupied ports without stopping other processes. Install the optional test-only runtime into ignored logs (no production dependency change):
+
+```powershell
+npm install --prefix server/logs/phase4-browser-run --no-save --package-lock=false playwright@1.66.1
+$env:PLAYWRIGHT_BROWSERS_PATH = Join-Path (Get-Location) 'server/logs/phase4-browser-run/browsers'
+node server/logs/phase4-browser-run/node_modules/playwright/cli.js install chromium --no-shell
+$env:PLAYWRIGHT_MODULE_PATH = Join-Path (Get-Location) 'server/logs/phase4-browser-run/node_modules/playwright/index.mjs'
+node tests/e2e/phase4-browser.mjs
+```
+
+Results are written to ignored `server/logs/phase4-browser-run/report.json`. Normal retry/alarm delays are preserved. The harness uses a real browser-action popup because the sender guard rejects the popup opened as a regular tab. Browser setup follows [Playwright's persistent-context extension guidance](https://playwright.dev/docs/chrome-extensions).
 
 ## API Overview
 
@@ -391,11 +407,11 @@ When deploying:
 | Gmail OAuth, sync, parser, conversation requests | Complete (local) | Live Google OAuth/Pub/Sub & hosted cron deferred |
 | Guardian policies, outbox dispatcher, Telegram bot & UI | Complete (local) | Hosted HTTPS webhook, cold-start & closed-browser phone test deferred |
 | Browser extension pairing & reader/popup (`0.1.0`) | Verified in Edge | Unpacked Edge pairing, Saved→Applied, revocation verified |
-| Extension queue & 7-portal assisted registry (`0.2.0`) | Automated checks passing | Native reload/pairing/JD, offline queue, export and worker/alarm recovery passed; full browser restart and remaining fault/Review checks open |
+| Extension queue & 7-portal assisted registry (`0.2.0`) | Complete (local Phase 4) | Native Edge walkthrough and isolated Chromium restart, replay, Review, revocation/discard checks passed |
 | Single JD snapshot (4.5) | Implemented and verified locally | Paste-only; desktop and 375 × 667 emulated mobile save/error/retry checked |
 | Mobile capture, reconciliation, analytics | Planned | Phases 5–7 in master plan |
 
-Latest Phase 4 checks in [docs/DEVLOG.md](docs/DEVLOG.md): **126 backend tests** (full bounded run, zero skips), **15 client tests**, **17 extension tests**, **30 parser holdout fixtures**, builds/lint/format/static checks and Prisma validation/status (**8 migrations**). Earlier spike results remain historical; live provider tests were not rerun for snapshot delivery.
+Latest Phase 4 checks in [docs/DEVLOG.md](docs/DEVLOG.md): **126 backend tests** (full bounded run, zero skips), **15 client tests**, **17 extension tests**, **5 isolated-browser acceptance groups**, **30 parser holdout fixtures**, builds/lint/format/static checks and Prisma validation/status (**8 migrations**). Earlier spike results remain historical; live provider tests were not rerun for snapshot delivery.
 
 ## Documentation
 
